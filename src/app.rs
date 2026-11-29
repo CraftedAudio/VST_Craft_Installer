@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, RichText};
 
@@ -22,6 +22,8 @@ use crafted_audio_installer::settings::Settings;
 use crafted_audio_installer::state::InstalledState;
 
 const DAW_POLL: Duration = Duration::from_secs(3);
+/// How long "Copy path" shows "Copied!" after a click.
+const COPIED_FOR: Duration = Duration::from_millis(1500);
 
 /// Logo height in the suite list (points), and the decoded height (pixels) so it stays sharp on
 /// high-DPI screens.
@@ -67,6 +69,8 @@ pub struct InstallerApp {
     /// The folders the user picked for new installs, if any.
     settings: Settings,
     settings_error: Option<String>,
+    /// The folder whose path was last copied, and when (for the "Copied!" label).
+    copied: Option<(FolderKind, Instant)>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
 
@@ -99,6 +103,7 @@ impl InstallerApp {
             state_dir: state_dir().map_err(|e| format!("{e:#}")),
             settings: Settings::default(),
             settings_error: None,
+            copied: None,
             config,
             client,
             tx,
@@ -825,6 +830,20 @@ impl InstallerApp {
                                     if dir.is_dir() && ui.small_button("Open").clicked() {
                                         actions.push(UiAction::Open(dir.clone()));
                                     }
+                                    let just_copied = self.copied.is_some_and(|(k, at)| {
+                                        k == kind && at.elapsed() < COPIED_FOR
+                                    });
+                                    let label = if just_copied { "Copied!" } else { "Copy path" };
+                                    if ui
+                                        .small_button(label)
+                                        .on_hover_text(
+                                            "Copy this folder's path, to paste into your DAW's \
+                                             plug-in folder settings",
+                                        )
+                                        .clicked()
+                                    {
+                                        actions.push(UiAction::CopyPath(kind, dir.clone()));
+                                    }
                                     if !is_standard
                                         && ui
                                             .add_enabled(
@@ -840,6 +859,27 @@ impl InstallerApp {
                                 ui.end_row();
                             }
                         });
+                    // Most DAWs only look in the standard plug-in folders, so a custom one needs
+                    // adding to the DAW; stress it when one is in use.
+                    let custom_plugins = [FolderKind::Vst3, FolderKind::Clap]
+                        .iter()
+                        .any(|&k| dirs.get(k) != standard.get(k));
+                    let note = if custom_plugins {
+                        "You're using your own plug-in folder. Your DAW won't find these plug-ins \
+                         until you add the folder to its plug-in locations (usually under \
+                         Preferences or Plug-in Manager), using \"Copy path\" above, then rescan."
+                    } else {
+                        "Most DAWs find plug-ins in the standard folders on their own. If you \
+                         change a folder, add the new one to your DAW's plug-in locations \
+                         (usually under Preferences or Plug-in Manager) and rescan."
+                    };
+                    ui.add_space(2.0);
+                    let text = RichText::new(note).small();
+                    ui.label(if custom_plugins {
+                        text.color(Color32::from_rgb(220, 150, 30))
+                    } else {
+                        text.weak()
+                    });
                 });
         }
         if let Some(e) = &self.self_update_error {
@@ -893,6 +933,7 @@ enum UiAction {
     ClearLog,
     PickFolder(FolderKind),
     ResetFolder(FolderKind),
+    CopyPath(FolderKind, PathBuf),
 }
 
 impl eframe::App for InstallerApp {
@@ -941,6 +982,12 @@ impl eframe::App for InstallerApp {
                 UiAction::ClearLog => self.log.clear(),
                 UiAction::PickFolder(kind) => self.pick_folder(kind, frame),
                 UiAction::ResetFolder(kind) => self.reset_folder(kind),
+                UiAction::CopyPath(kind, path) => {
+                    ctx.copy_text(path.display().to_string());
+                    self.copied = Some((kind, Instant::now()));
+                    // Redraw once the "Copied!" label should go back to "Copy path".
+                    ctx.request_repaint_after(COPIED_FOR);
+                }
             }
         }
         if self.job.is_some() {

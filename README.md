@@ -35,7 +35,9 @@ A desktop installer and updater for the Crafted Audio plugin suites built in
   README said to copy them by hand) are removed when a suite is installed, so hosts don't list
   them twice. Suite and series folders left empty by an update or "Remove" are deleted.
 - Lets the user pick other folders (or make new ones) under **Install folders** at the bottom
-  of the window; **Use default** goes back to the standard folder. The choice is saved in
+  of the window; **Use default** goes back to the standard folder. **Copy path** copies a
+  folder's path for pasting into a DAW's plug-in folder settings (needed for custom folders,
+  since most DAWs only scan the standard ones on their own). The choice is saved in
   `settings.json` and used for new installs. Each installed suite remembers the folders it went
   into, so updates, reinstalls, "Remove" and "User guides" use those folders without asking
   again, even if the folders for new installs change later. To move a suite, remove it and
