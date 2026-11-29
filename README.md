@@ -145,10 +145,22 @@ src/
   logos.rs       embedded suite logos, cropped and scaled for the list
   config.rs      repos, token, names
 assets/logos/    <suite id>-dark.png / -light.png, from VST_Craft's Manuals/Images
-build.rs         Windows manifest (admin rights for release builds)
+assets/brand/    VST_Craft banner and the app icon made from it
+examples/        make_app_icon.rs: regenerates the app icon
+build.rs         Windows manifest (admin rights for release builds), icon and version info
 packaging/macos/ Info.plist for the .app bundle
 tests/           integration tests; fixtures/manifest.json is the real v0.1.0 manifest
 ```
+
+## Branding
+
+The app uses the VST_Craft logo: the banner at the top of the window is VST_Craft's README
+header ([assets/brand/vst-craft-header.png](assets/brand/vst-craft-header.png)), and the app
+icon is the round mark from it. `cargo run --example make_app_icon` crops the mark into
+`assets/brand/app-icon.png` (window icon, and the macOS `.icns` the release workflow makes) and
+`app-icon.ico` (embedded in the Windows `.exe` by [build.rs](build.rs), which needs the Windows
+SDK's `rc.exe`, installed with Visual Studio's C++ tools and on GitHub's Windows runners). Run it
+again if the header changes.
 
 ## Suite logos
 

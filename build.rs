@@ -1,13 +1,17 @@
-//! On Windows, embeds an application manifest. Release builds ask for administrator rights
-//! (installing to `C:\Program Files\Common Files\VST3` and `CLAP` needs them). Debug builds run
-//! as the current user so `cargo run` works from a normal terminal; run that terminal as
-//! administrator to test installs.
+//! On Windows, embeds:
+//! - an application manifest. Release builds ask for administrator rights (installing to
+//!   `C:\Program Files\Common Files\VST3` and `CLAP` needs them). Debug builds run as the current
+//!   user so `cargo run` works from a normal terminal; run that terminal as administrator to
+//!   test installs.
+//! - the app icon (`assets/brand/app-icon.ico`, made by `cargo run --example make_app_icon`)
+//!   and version details shown in the file's Properties.
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=assets/brand/app-icon.ico");
     #[cfg(windows)]
     {
-        if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
             use embed_manifest::manifest::ExecutionLevel;
             use embed_manifest::{embed_manifest, new_manifest};
 
@@ -18,6 +22,15 @@ fn main() {
             };
             embed_manifest(new_manifest("CraftedAudio.Installer").requested_execution_level(level))
                 .expect("unable to embed the Windows manifest");
+
+            winresource::WindowsResource::new()
+                .set_icon("assets/brand/app-icon.ico")
+                .set("ProductName", "Crafted Audio Installer")
+                .set("FileDescription", "Crafted Audio Installer")
+                .set("CompanyName", "Crafted Audio")
+                .set("OriginalFilename", "Crafted Audio Installer.exe")
+                .compile()
+                .expect("unable to embed the Windows icon (needs the Windows SDK's rc.exe)");
         }
     }
 }

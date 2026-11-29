@@ -27,6 +27,9 @@ const DAW_POLL: Duration = Duration::from_secs(3);
 const LOGO_HEIGHT: f32 = 44.0;
 const LOGO_PIXELS: u32 = 132;
 
+/// Height of the VST_Craft banner at the top (points).
+const HEADER_HEIGHT: f32 = 64.0;
+
 enum Msg {
     Catalog(Result<Catalog, String>),
     SelfUpdate(Result<Option<Update>, String>),
@@ -77,6 +80,8 @@ pub struct InstallerApp {
     log: Vec<(bool, String)>,
     /// Logo textures by (suite id, dark theme); `None` when the suite has no logo.
     logos: HashMap<(String, bool), Option<egui::TextureHandle>>,
+    /// The VST_Craft banner.
+    header: Option<egui::TextureHandle>,
 }
 
 impl InstallerApp {
@@ -103,6 +108,14 @@ impl InstallerApp {
             confirm: None,
             log: Vec::new(),
             logos: HashMap::new(),
+            header: logos::decode_header((HEADER_HEIGHT * 3.0) as u32).map(|logo| {
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [logo.width as usize, logo.height as usize],
+                    &logo.rgba,
+                );
+                cc.egui_ctx
+                    .load_texture("vst-craft-header", image, egui::TextureOptions::LINEAR)
+            }),
         };
         app.reload_state();
         app.refresh(&cc.egui_ctx);
@@ -375,8 +388,21 @@ impl InstallerApp {
     fn top_bar(&mut self, ui: &mut egui::Ui) -> Option<bool> {
         let mut refresh = None;
         ui.horizontal(|ui| {
-            ui.heading(APP_NAME);
-            ui.label(RichText::new(format!("v{VERSION}")).weak());
+            match &self.header {
+                Some(tex) => {
+                    let size = tex.size_vec2() * (HEADER_HEIGHT / tex.size_vec2().y);
+                    ui.add(egui::Image::from_texture((tex.id(), size)).fit_to_exact_size(size));
+                    ui.vertical(|ui| {
+                        ui.add_space(8.0);
+                        ui.label(RichText::new("Installer").strong().size(18.0));
+                        ui.label(RichText::new(format!("v{VERSION}")).weak());
+                    });
+                }
+                None => {
+                    ui.heading(APP_NAME);
+                    ui.label(RichText::new(format!("v{VERSION}")).weak());
+                }
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let enabled = !self.loading && self.job.is_none();
                 if ui

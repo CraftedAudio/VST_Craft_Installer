@@ -26,7 +26,8 @@ fn main() -> anyhow::Result<()> {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title(APP_NAME)
             .with_inner_size([760.0, 640.0])
-            .with_min_inner_size([520.0, 400.0]),
+            .with_min_inner_size([520.0, 400.0])
+            .with_icon(window_icon()),
         ..Default::default()
     };
     eframe::run_native(
@@ -35,6 +36,20 @@ fn main() -> anyhow::Result<()> {
         Box::new(|cc| Ok(Box::new(app::InstallerApp::new(cc)))),
     )
     .map_err(|e| anyhow::anyhow!("Could not open the window: {e}"))
+}
+
+/// The VST_Craft mark for the title bar and taskbar.
+fn window_icon() -> std::sync::Arc<eframe::egui::IconData> {
+    let icon = crafted_audio_installer::logos::decode_plain(
+        crafted_audio_installer::logos::APP_ICON_PNG,
+        256,
+    )
+    .expect("embedded icon decodes");
+    std::sync::Arc::new(eframe::egui::IconData {
+        rgba: icon.rgba,
+        width: icon.width,
+        height: icon.height,
+    })
 }
 
 fn list() -> anyhow::Result<()> {
