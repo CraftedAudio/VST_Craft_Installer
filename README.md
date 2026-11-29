@@ -189,7 +189,7 @@ the waveform mark both brands share. The files are in [assets/brand](assets/bran
 | `crafted-audio-dark.png` / `-light.png` | Crafted Audio primary logo (2x): top right of the window, matching the theme, and this README |
 | `crafted-audio-mark.png` | The shared mark (the Crafted Audio GitHub org avatar, 1000 px): source of the app icon |
 | `app-icon.png` / `app-icon.ico` | The app icon (generated): window, Windows `.exe` and macOS `.app` |
-| `social-preview.png` | The repo's social preview (1280 x 640): upload it under the repo's **Settings > General > Social preview** |
+| `social-preview.png` | The repo's social preview (1280 x 640; VST_Craft's repo social preview, from the same folder as the header): upload it under the repo's **Settings > General > Social preview** |
 
 `cargo run --example make_brand_images` makes the generated files: it rounds the mark's corners
 into `app-icon.png` (also the source of the macOS `.icns` the release workflow makes) and
