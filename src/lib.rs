@@ -9,4 +9,5 @@ pub mod logos;
 pub mod manifest;
 pub mod paths;
 pub mod selfupdate;
+pub mod settings;
 pub mod state;

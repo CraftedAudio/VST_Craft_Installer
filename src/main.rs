@@ -8,6 +8,7 @@ use crafted_audio_installer::config::{APP_NAME, Config, VERSION};
 use crafted_audio_installer::github::Client;
 use crafted_audio_installer::manifest::Platform;
 use crafted_audio_installer::paths::{InstallDirs, state_dir};
+use crafted_audio_installer::settings::Settings;
 use crafted_audio_installer::state::InstalledState;
 
 fn main() -> anyhow::Result<()> {
@@ -56,8 +57,9 @@ fn list() -> anyhow::Result<()> {
     let config = Config::from_env();
     let client = Client::new(config.token.clone());
     let catalog = Catalog::load(&client, &config)?;
-    let dirs = InstallDirs::standard()?;
-    let state = InstalledState::load_from(&state_dir()?)?;
+    let state_dir = state_dir()?;
+    let dirs = Settings::load_from(&state_dir)?.install_dirs(&InstallDirs::standard()?);
+    let state = InstalledState::load_from(&state_dir)?;
     println!(
         "Latest release: {} ({})",
         catalog.manifest.tag, catalog.manifest.date

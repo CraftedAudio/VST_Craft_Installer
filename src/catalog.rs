@@ -183,12 +183,21 @@ pub enum Progress {
     Step(String),
 }
 
+/// The folders a suite installs or updates into: where it already is, or `new_dirs` (the
+/// folders for new installs) when it isn't installed or its record predates remembered folders.
+pub fn target_dirs(installed: Option<&InstalledSuite>, new_dirs: &InstallDirs) -> InstallDirs {
+    installed
+        .and_then(|i| i.dirs.clone())
+        .unwrap_or_else(|| new_dirs.clone())
+}
+
 /// Downloads, verifies (size + SHA-256 from the manifest), installs and records one suite.
+/// An installed suite is updated in the folders it is in; otherwise it goes to `new_dirs`.
 pub fn install_suite(
     client: &Client,
     catalog: &Catalog,
     suite_id: &str,
-    dirs: &InstallDirs,
+    new_dirs: &InstallDirs,
     state_dir: &Path,
     cancel: &Arc<AtomicBool>,
     progress: &mut dyn FnMut(Progress),
@@ -201,6 +210,11 @@ pub fn install_suite(
         bail!("{} has no {} download", suite.name, platform.label());
     };
     let asset = catalog.asset_for(suite, platform).expect("download exists");
+    let previous = InstalledState::load_from(state_dir)?
+        .suites
+        .get(suite_id)
+        .cloned();
+    let dirs = target_dirs(previous.as_ref(), new_dirs);
 
     let work = tempfile::tempdir().context("Could not create a temporary folder")?;
     let zip_path = work.path().join(&download.asset);
@@ -215,17 +229,13 @@ pub fn install_suite(
     )?;
     progress(Progress::Step("SHA-256 verified".to_owned()));
 
-    let previous = InstalledState::load_from(state_dir)?
-        .suites
-        .get(suite_id)
-        .cloned();
     let staging = work.path().join("staging");
     std::fs::create_dir_all(&staging)?;
     let installed = install::install_zip(
         &zip_path,
         &suite.name,
         &catalog.manifest.version,
-        dirs,
+        &dirs,
         previous.as_ref(),
         &staging,
         &mut |s| progress(Progress::Step(s.to_owned())),
@@ -242,7 +252,8 @@ pub fn install_suite(
     Ok(installed)
 }
 
-/// Removes a suite this installer installed.
+/// Removes a suite this installer installed, from the folders it was installed to (`dirs` only
+/// matters for records that predate remembered folders).
 pub fn uninstall_suite(suite_id: &str, dirs: &InstallDirs, state_dir: &Path) -> Result<()> {
     let mut state = InstalledState::load_from(state_dir)?;
     let Some(installed) = state.suites.get(suite_id).cloned() else {
@@ -251,4 +262,36 @@ pub fn uninstall_suite(suite_id: &str, dirs: &InstallDirs, state_dir: &Path) -> 
     install::uninstall(&installed, dirs)?;
     state.suites.remove(suite_id);
     state.save_to(state_dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dirs(base: &str) -> InstallDirs {
+        InstallDirs {
+            vst3: format!("{base}/VST3").into(),
+            clap: format!("{base}/CLAP").into(),
+            guides: format!("{base}/Guides").into(),
+        }
+    }
+
+    #[test]
+    fn updates_stay_where_the_suite_is() {
+        let new = dirs("/new");
+        let mut inst = InstalledSuite {
+            version: "0.1.0".into(),
+            installed_at: 0,
+            paths: Vec::new(),
+            dirs: Some(dirs("/custom")),
+        };
+        assert_eq!(
+            target_dirs(None, &new),
+            new,
+            "new installs use the chosen folders"
+        );
+        assert_eq!(target_dirs(Some(&inst), &new), dirs("/custom"));
+        inst.dirs = None; // a record from before folders were remembered
+        assert_eq!(target_dirs(Some(&inst), &new), new);
+    }
 }

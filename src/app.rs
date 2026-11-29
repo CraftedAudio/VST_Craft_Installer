@@ -16,8 +16,9 @@ use crafted_audio_installer::daw;
 use crafted_audio_installer::github::Client;
 use crafted_audio_installer::logos;
 use crafted_audio_installer::manifest::Platform;
-use crafted_audio_installer::paths::{Format, InstallDirs, state_dir};
+use crafted_audio_installer::paths::{FolderKind, InstallDirs, state_dir};
 use crafted_audio_installer::selfupdate::{self, Relaunch, Update};
+use crafted_audio_installer::settings::Settings;
 use crafted_audio_installer::state::InstalledState;
 
 const DAW_POLL: Duration = Duration::from_secs(3);
@@ -60,8 +61,12 @@ struct Job {
 pub struct InstallerApp {
     config: Config,
     client: Client,
-    dirs: Result<InstallDirs, String>,
+    /// The platform's standard folders (the default for new installs).
+    standard_dirs: Result<InstallDirs, String>,
     state_dir: Result<PathBuf, String>,
+    /// The folders the user picked for new installs, if any.
+    settings: Settings,
+    settings_error: Option<String>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
 
@@ -90,8 +95,10 @@ impl InstallerApp {
         let client = Client::new(config.token.clone());
         let (tx, rx) = channel();
         let mut app = InstallerApp {
-            dirs: InstallDirs::standard().map_err(|e| format!("{e:#}")),
+            standard_dirs: InstallDirs::standard().map_err(|e| format!("{e:#}")),
             state_dir: state_dir().map_err(|e| format!("{e:#}")),
+            settings: Settings::default(),
+            settings_error: None,
             config,
             client,
             tx,
@@ -122,9 +129,76 @@ impl InstallerApp {
             }),
         };
         app.reload_state();
+        if let Ok(dir) = &app.state_dir {
+            match Settings::load_from(dir) {
+                Ok(s) => app.settings = s,
+                Err(e) => app.settings_error = Some(format!("{e:#}")),
+            }
+        }
         app.refresh(&cc.egui_ctx);
         app.start_daw_watch(&cc.egui_ctx);
         app
+    }
+
+    /// The folders new installs go to: the user's choice, or the standard ones.
+    fn new_dirs(&self) -> Option<InstallDirs> {
+        let standard = self.standard_dirs.as_ref().ok()?;
+        Some(self.settings.install_dirs(standard))
+    }
+
+    /// Shows a folder picker (with "New folder") for one of the install folders, and saves the
+    /// choice.
+    fn pick_folder(&mut self, kind: FolderKind, frame: &eframe::Frame) {
+        let (Some(mut dirs), Ok(state_dir)) = (self.new_dirs(), self.state_dir.clone()) else {
+            return;
+        };
+        let current = dirs.get(kind).clone();
+        // Start in the current folder, or the nearest parent that exists.
+        let start = current
+            .ancestors()
+            .find(|p| p.is_dir())
+            .map(Path::to_path_buf);
+        let mut dialog = rfd::FileDialog::new()
+            .set_title(format!("Folder for {}", kind.label()))
+            .set_can_create_directories(true)
+            .set_parent(frame);
+        if let Some(start) = start {
+            dialog = dialog.set_directory(start);
+        }
+        let Some(picked) = dialog.pick_folder() else {
+            return;
+        };
+        *dirs.get_mut(kind) = picked;
+        self.save_folders(dirs, &state_dir);
+    }
+
+    /// Sets one folder back to the standard one.
+    fn reset_folder(&mut self, kind: FolderKind) {
+        let (Some(mut dirs), Ok(standard), Ok(state_dir)) = (
+            self.new_dirs(),
+            self.standard_dirs.clone(),
+            self.state_dir.clone(),
+        ) else {
+            return;
+        };
+        *dirs.get_mut(kind) = standard.get(kind).clone();
+        self.save_folders(dirs, &state_dir);
+    }
+
+    fn save_folders(&mut self, dirs: InstallDirs, state_dir: &Path) {
+        let standard = self.standard_dirs.as_ref().ok();
+        // Stored only when it differs from the standard folders, so a later change to the
+        // standard folders (e.g. a new installer version) still applies to everyone else.
+        let settings = Settings {
+            folders: (Some(&dirs) != standard).then_some(dirs),
+        };
+        match settings.save_to(state_dir) {
+            Ok(()) => {
+                self.settings = settings;
+                self.settings_error = None;
+            }
+            Err(e) => self.settings_error = Some(format!("Could not save the folders: {e:#}")),
+        }
     }
 
     fn reload_state(&mut self) {
@@ -261,9 +335,10 @@ impl InstallerApp {
     }
 
     fn run(&mut self, action: Action, ctx: &egui::Context) {
-        let (Some(catalog), Ok(dirs), Ok(state_dir)) = (
+        let (Some(catalog), Some(dirs), Ok(standard), Ok(state_dir)) = (
             self.catalog.clone(),
-            self.dirs.clone(),
+            self.new_dirs(),
+            self.standard_dirs.clone(),
             self.state_dir.clone(),
         ) else {
             return;
@@ -324,7 +399,8 @@ impl InstallerApp {
                         .map(|s| s.name.clone())
                         .unwrap_or(id.clone());
                     send(Msg::Progress(Progress::Step(format!("Removing {name}"))));
-                    let result = catalog::uninstall_suite(&id, &dirs, &state_dir)
+                    // Older records without folders were installed to the standard ones.
+                    let result = catalog::uninstall_suite(&id, &standard, &state_dir)
                         .map_err(|e| format!("{e:#}"));
                     send(Msg::SuiteDone { name, result });
                 }
@@ -377,13 +453,13 @@ impl InstallerApp {
     fn status_of(&self, suite_id: &str) -> Option<SuiteStatus> {
         let catalog = self.catalog.as_ref()?;
         let suite = catalog.suite(suite_id)?;
-        let dirs = self.dirs.as_ref().ok()?;
+        let dirs = self.new_dirs()?;
         Some(catalog::suite_status(
             suite,
             &catalog.manifest.version,
             self.installed.suites.get(suite_id),
             Platform::current(),
-            dirs,
+            &dirs,
         ))
     }
 
@@ -464,9 +540,14 @@ impl InstallerApp {
                 ui.label(e);
             });
         }
-        if let Err(e) = &self.dirs {
+        if let Err(e) = &self.standard_dirs {
             banner(ui, Color32::from_rgb(190, 50, 50), |ui| {
                 ui.label(format!("No install folders: {e}"));
+            });
+        }
+        if let Some(e) = &self.settings_error {
+            banner(ui, Color32::from_rgb(190, 50, 50), |ui| {
+                ui.label(e);
             });
         }
     }
@@ -529,6 +610,7 @@ impl InstallerApp {
         };
         let platform = Platform::current();
         let idle = self.job.is_none();
+        let new_dirs = self.new_dirs();
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -589,8 +671,11 @@ impl InstallerApp {
                                             ])));
                                         }
                                     }
-                                    if installed_by_us && let Ok(dirs) = &self.dirs {
-                                        let guides = dirs.guides.join(&suite.name);
+                                    if let Some(inst) = self.installed.suites.get(&suite.id)
+                                        && let Some(new_dirs) = &new_dirs
+                                    {
+                                        let guides =
+                                            inst.dirs_or(new_dirs).guides.join(&suite.name);
                                         if guides.is_dir() && ui.button("User guides").clicked() {
                                             actions.push(UiAction::Open(guides));
                                         }
@@ -600,6 +685,25 @@ impl InstallerApp {
                         });
                         if !suite.description.is_empty() {
                             ui.label(&suite.description);
+                        }
+                        // Installed somewhere other than the folders for new installs: say where,
+                        // since updates go there.
+                        if let Some(inst_dirs) = self
+                            .installed
+                            .suites
+                            .get(&suite.id)
+                            .and_then(|i| i.dirs.as_ref())
+                            && new_dirs.as_ref() != Some(inst_dirs)
+                        {
+                            ui.label(
+                                RichText::new(format!(
+                                    "Installed in {} and {} (updates go there)",
+                                    inst_dirs.vst3.display(),
+                                    inst_dirs.clap.display()
+                                ))
+                                .weak()
+                                .small(),
+                            );
                         }
                         let plugins: Vec<&str> = suite
                             .plugins_for(platform)
@@ -682,20 +786,61 @@ impl InstallerApp {
                     }
                 });
         }
-        if let Ok(dirs) = &self.dirs {
-            ui.horizontal_wrapped(|ui| {
-                for f in Format::ALL {
-                    let dir = dirs.plugin_dir(f).clone();
+        if let (Some(dirs), Ok(standard)) = (self.new_dirs(), &self.standard_dirs) {
+            let idle = self.job.is_none();
+            egui::CollapsingHeader::new(RichText::new("Install folders").strong())
+                .id_salt("install-folders")
+                .default_open(true)
+                .show(ui, |ui| {
                     ui.label(
-                        RichText::new(format!("{}: {}", f.label(), dir.display()))
-                            .weak()
-                            .small(),
+                        RichText::new(
+                            "New installs go to these folders. Installed suites are updated \
+                             where they already are.",
+                        )
+                        .weak()
+                        .small(),
                     );
-                    if dir.is_dir() && ui.small_button("Open").clicked() {
-                        actions.push(UiAction::Open(dir));
-                    }
-                }
-            });
+                    egui::Grid::new("folders")
+                        .num_columns(3)
+                        .spacing([8.0, 2.0])
+                        .show(ui, |ui| {
+                            for kind in FolderKind::ALL {
+                                let dir = dirs.get(kind);
+                                let is_standard = dir == standard.get(kind);
+                                ui.label(kind.label());
+                                ui.label(RichText::new(dir.display().to_string()).monospace())
+                                    .on_hover_text(if is_standard {
+                                        "The standard folder"
+                                    } else {
+                                        "Your folder"
+                                    });
+                                ui.horizontal(|ui| {
+                                    if ui
+                                        .add_enabled(idle, egui::Button::new("Change…").small())
+                                        .on_hover_text("Pick another folder, or make a new one")
+                                        .clicked()
+                                    {
+                                        actions.push(UiAction::PickFolder(kind));
+                                    }
+                                    if dir.is_dir() && ui.small_button("Open").clicked() {
+                                        actions.push(UiAction::Open(dir.clone()));
+                                    }
+                                    if !is_standard
+                                        && ui
+                                            .add_enabled(
+                                                idle,
+                                                egui::Button::new("Use default").small(),
+                                            )
+                                            .on_hover_text(standard.get(kind).display().to_string())
+                                            .clicked()
+                                    {
+                                        actions.push(UiAction::ResetFolder(kind));
+                                    }
+                                });
+                                ui.end_row();
+                            }
+                        });
+                });
         }
         if let Some(e) = &self.self_update_error {
             ui.label(
@@ -746,6 +891,8 @@ enum UiAction {
     SelfUpdate,
     Open(PathBuf),
     ClearLog,
+    PickFolder(FolderKind),
+    ResetFolder(FolderKind),
 }
 
 impl eframe::App for InstallerApp {
@@ -753,7 +900,7 @@ impl eframe::App for InstallerApp {
         self.handle_messages();
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let mut actions = Vec::new();
         self.load_logos(&ctx, ui.visuals().dark_mode);
@@ -792,6 +939,8 @@ impl eframe::App for InstallerApp {
                 UiAction::SelfUpdate => self.apply_self_update(&ctx),
                 UiAction::Open(path) => open_folder(&path),
                 UiAction::ClearLog => self.log.clear(),
+                UiAction::PickFolder(kind) => self.pick_folder(kind, frame),
+                UiAction::ResetFolder(kind) => self.reset_folder(kind),
             }
         }
         if self.job.is_some() {

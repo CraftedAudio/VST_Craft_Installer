@@ -20,7 +20,8 @@ A desktop installer and updater for the Crafted Audio plugin suites built in
   installer, or files missing. "Update all" and "Install all new" handle several at once.
 - Downloads the suite zip for this platform and checks its size and SHA-256 against the manifest
   before anything is installed.
-- Installs VST3 and CLAP plugins to the standard folders and the PDF user guides next to them:
+- Installs VST3 and CLAP plugins to the standard folders (or folders the user picks, see below)
+  and the PDF user guides next to them:
 
   | | VST3 | CLAP | User guides |
   |---|---|---|---|
@@ -33,7 +34,13 @@ A desktop installer and updater for the Crafted Audio plugin suites built in
   Copies of the same plugins sitting directly in the VST3 / CLAP folder (where the VST_Craft
   README said to copy them by hand) are removed when a suite is installed, so hosts don't list
   them twice. Suite and series folders left empty by an update or "Remove" are deleted.
-- Keeps track of what it installed in `installed.json` (Windows:
+- Lets the user pick other folders (or make new ones) under **Install folders** at the bottom
+  of the window; **Use default** goes back to the standard folder. The choice is saved in
+  `settings.json` and used for new installs. Each installed suite remembers the folders it went
+  into, so updates, reinstalls, "Remove" and "User guides" use those folders without asking
+  again, even if the folders for new installs change later. To move a suite, remove it and
+  install it again.
+- Keeps track of what it installed, and where, in `installed.json` (Windows:
   `C:\ProgramData\Crafted Audio\Installer`; macOS: `~/Library/Application Support/Crafted Audio
   Installer`). Updates remove plugins that were dropped from a suite; "Remove" uninstalls a suite.
 - Warns when a DAW is running and asks before installing or removing.
@@ -147,7 +154,8 @@ src/
   github.rs      GitHub API: latest release, streaming downloads with SHA-256 checks
   install.rs     zip layout -> install paths, staging and swapping files into place
   paths.rs       standard plugin, guide and state folders per platform
-  state.rs       installed.json
+  state.rs       installed.json: installed suites, their files and folders
+  settings.rs    settings.json: the folders picked for new installs
   daw.rs         running-DAW detection
   selfupdate.rs  installer self-update
   logos.rs       embedded suite logos, cropped and scaled for the list

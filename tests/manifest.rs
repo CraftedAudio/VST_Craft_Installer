@@ -83,6 +83,7 @@ fn statuses() {
         version: "0.0.9".into(),
         installed_at: 0,
         paths: vec![dirs.vst3.join("EraVerb.vst3")],
+        dirs: Some(dirs.clone()),
     };
     assert_eq!(
         suite_status(folkvang, &m.version, Some(&inst), platform, &dirs),

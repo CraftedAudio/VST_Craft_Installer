@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::paths::InstallDirs;
+
 const FILE_NAME: &str = "installed.json";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -26,12 +28,22 @@ pub struct InstalledSuite {
     /// Removing these uninstalls the suite.
     #[serde(default)]
     pub paths: Vec<PathBuf>,
+    /// The folders the suite was installed into. Updates, reinstalls and removal use these, so
+    /// a suite stays where the user put it even if the folders for new installs change.
+    /// `None` in records from before folders could be chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dirs: Option<InstallDirs>,
 }
 
 impl InstalledSuite {
     /// True when at least one installed plugin is still on disk.
     pub fn any_present(&self) -> bool {
         self.paths.iter().any(|p| p.exists())
+    }
+
+    /// The folders this suite is in: the recorded ones, or `fallback` for older records.
+    pub fn dirs_or<'a>(&'a self, fallback: &'a InstallDirs) -> &'a InstallDirs {
+        self.dirs.as_ref().unwrap_or(fallback)
     }
 
     /// Installed paths that have gone missing (e.g. deleted by hand).
@@ -95,6 +107,11 @@ mod tests {
                 version: "0.1.0".into(),
                 installed_at: 1,
                 paths: vec![dir.path().join("EraVerb.vst3")],
+                dirs: Some(InstallDirs {
+                    vst3: dir.path().join("VST3"),
+                    clap: dir.path().join("CLAP"),
+                    guides: dir.path().join("Guides"),
+                }),
             },
         );
         state.save_to(dir.path()).unwrap();

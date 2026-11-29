@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 #[allow(unused_imports)] // Context is only used off Windows
 use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
 
 use crate::config::VENDOR;
 
@@ -45,8 +46,10 @@ impl Format {
     }
 }
 
-/// Where plugins and guides go.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Where plugins and guides go. The standard folders are the default; the user can pick others
+/// (kept in [`crate::settings::Settings`]), and each installed suite remembers the folders it went
+/// into (in [`crate::state::InstalledSuite::dirs`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstallDirs {
     pub vst3: PathBuf,
     pub clap: PathBuf,
@@ -59,6 +62,22 @@ impl InstallDirs {
         match format {
             Format::Vst3 => &self.vst3,
             Format::Clap => &self.clap,
+        }
+    }
+
+    pub fn get(&self, kind: FolderKind) -> &PathBuf {
+        match kind {
+            FolderKind::Vst3 => &self.vst3,
+            FolderKind::Clap => &self.clap,
+            FolderKind::Guides => &self.guides,
+        }
+    }
+
+    pub fn get_mut(&mut self, kind: FolderKind) -> &mut PathBuf {
+        match kind {
+            FolderKind::Vst3 => &mut self.vst3,
+            FolderKind::Clap => &mut self.clap,
+            FolderKind::Guides => &mut self.guides,
         }
     }
 
@@ -104,7 +123,27 @@ impl InstallDirs {
     }
 }
 
-/// Folder for the installer's own state (`installed.json`).
+/// One of the three install folders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FolderKind {
+    Vst3,
+    Clap,
+    Guides,
+}
+
+impl FolderKind {
+    pub const ALL: [FolderKind; 3] = [FolderKind::Vst3, FolderKind::Clap, FolderKind::Guides];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            FolderKind::Vst3 => "VST3",
+            FolderKind::Clap => "CLAP",
+            FolderKind::Guides => "User guides",
+        }
+    }
+}
+
+/// Folder for the installer's own state (`installed.json`, `settings.json`).
 ///
 /// On Windows this is machine-wide (`C:\ProgramData\Crafted Audio\Installer`) because the plugins
 /// are installed machine-wide; elsewhere it is per user.

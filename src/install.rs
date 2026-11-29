@@ -195,7 +195,7 @@ pub fn install_zip(
         for old in prev.paths.iter().filter(|p| !new.contains(p)) {
             progress(&format!("Removing {}", file_name(old)));
             remove_path(old)?;
-            prune_empty_parents(old, dirs);
+            prune_empty_parents(old, prev.dirs_or(dirs));
         }
     }
 
@@ -203,11 +203,14 @@ pub fn install_zip(
         version: version.trim_start_matches('v').to_owned(),
         installed_at: now_unix(),
         paths: roots,
+        dirs: Some(dirs.clone()),
     })
 }
 
 /// Removes everything a suite installed, and the suite/series folders that leaves empty.
-pub fn uninstall(suite: &InstalledSuite, dirs: &InstallDirs) -> Result<()> {
+/// `fallback` is used for pruning when the record has no folders (older records).
+pub fn uninstall(suite: &InstalledSuite, fallback: &InstallDirs) -> Result<()> {
+    let dirs = suite.dirs_or(fallback);
     for path in &suite.paths {
         remove_path(path)?;
         prune_empty_parents(path, dirs);
@@ -425,6 +428,7 @@ mod tests {
         .unwrap();
         assert_eq!(first.version, "0.1.0");
         assert_eq!(first.paths.len(), 4);
+        assert_eq!(first.dirs.as_ref(), Some(&d), "the folders are remembered");
         assert_eq!(
             read(d.vst3.join("Suite/Core Series/A.vst3/Contents/a.bin")),
             "a1"
@@ -469,7 +473,8 @@ mod tests {
         );
         assert!(!d.guides.join("Suite").exists());
 
-        uninstall(&second, &d).unwrap();
+        // The recorded folders are used, whatever the current folders are.
+        uninstall(&second, &dirs(Path::new("/elsewhere"))).unwrap();
         assert!(!d.vst3.join("Suite").exists());
         assert!(!d.clap.join("Suite").exists());
         assert!(d.vst3.is_dir() && d.clap.is_dir(), "format folders stay");
