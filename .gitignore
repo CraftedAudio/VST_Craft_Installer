@@ -1,0 +1,25 @@
+# Build output
+/target
+**/*.rs.bk
+
+# Packaging output (made by the release workflow, or by hand when testing)
+/dist/
+/stage/
+
+# Downloaded release zips and other local test data (tests/fixtures is committed)
+/release-test/
+*.zip
+
+# Local secrets, e.g. a VST_CRAFT_TOKEN kept in a .env file
+.env
+.env.*
+
+# OS clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor and assistant settings
+.vscode/
+.idea/
+.claude/settings.local.json

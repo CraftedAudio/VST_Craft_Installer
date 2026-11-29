@@ -1,0 +1,889 @@
+{
+  "schema": 1,
+  "version": "0.1.0",
+  "tag": "v0.1.0",
+  "commit": "a97a43cb022b60b1a1335a1bf44318cf8032abe1",
+  "date": "2026-11-29T02:02:02Z",
+  "repository": "CraftedAudio/VST_Craft",
+  "suites": [
+    {
+      "id": "aldebaran",
+      "name": "Aldebaran Audio",
+      "description": "Vocal tools: real-time and graphical pitch correction, key and tempo detection, choir and doubling",
+      "plugins": [
+        {
+          "name": "Chorale",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "KeySense",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "Tandem",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "VocalPitch Pro",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "VocalPitch RT",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        }
+      ],
+      "guides": [
+        "Chorale User Guide.pdf",
+        "KeySense User Guide.pdf",
+        "Tandem User Guide.pdf",
+        "VocalPitch Pro User Guide.pdf",
+        "VocalPitch RT User Guide.pdf"
+      ],
+      "downloads": {
+        "windows": {
+          "asset": "Aldebaran-Audio-Windows-v0.1.0.zip",
+          "size": 35662729,
+          "sha256": "4ea2ef2d5a2efab4ae17fab6aac10c7fd508208b76ce1eacb7455d74e6e50870",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Aldebaran-Audio-Windows-v0.1.0.zip"
+        },
+        "macos": {
+          "asset": "Aldebaran-Audio-macOS-v0.1.0.zip",
+          "size": 63275691,
+          "sha256": "abe2ca5bcdf9e9f4027f5c993621412175d1101b39430d9d5db869501bf9fe20",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Aldebaran-Audio-macOS-v0.1.0.zip"
+        }
+      }
+    },
+    {
+      "id": "audiocrew",
+      "name": "Audio Crew",
+      "description": "Creative rhythm effects: a shaped multi-effect, tape-style half-speed and tape stops",
+      "plugins": [
+        {
+          "name": "DragTime",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "PowerDown",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "SoundSculptor",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        }
+      ],
+      "guides": [
+        "DragTime User Guide.pdf",
+        "PowerDown User Guide.pdf",
+        "SoundSculptor User Guide.pdf"
+      ],
+      "downloads": {
+        "windows": {
+          "asset": "Audio-Crew-Windows-v0.1.0.zip",
+          "size": 22962386,
+          "sha256": "d72e4019d3895682887d71375e005318b82e386c864f84e081d3a508492c38b0",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Audio-Crew-Windows-v0.1.0.zip"
+        },
+        "macos": {
+          "asset": "Audio-Crew-macOS-v0.1.0.zip",
+          "size": 40093860,
+          "sha256": "09063faab4248b5d50c80804f97fa88df3d7211b417abada9688d140696338e6",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Audio-Crew-macOS-v0.1.0.zip"
+        }
+      }
+    },
+    {
+      "id": "breakers",
+      "name": "Breakers Audio",
+      "description": "Hardware-style processors in six series: channel strips, compressors, EQs, tape, vocal tools and drum triggering",
+      "plugins": [
+        {
+          "name": "C-Bus 4000G",
+          "series": "Classics Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "C-FET 76",
+          "series": "Classics Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "C-Opto 2A",
+          "series": "Classics Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "C-Opto 3A",
+          "series": "Classics Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "C-Strip 4000E",
+          "series": "Classics Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "B-Bender",
+          "series": "Core Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "B-Comp",
+          "series": "Core Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "B-DeBreath",
+          "series": "Core Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "B-Delay",
+          "series": "Core Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "B-Double",
+          "series": "Core Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "B-Fader",
+          "series": "Core Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "B-Harmony",
+          "series": "Core Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "B-LUFS",
+          "series": "Core Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "B-Max2",
+          "series": "Core Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "B-Max3",
+          "series": "Core Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "B-Pitch",
+          "series": "Core Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "B-Pitch RT",
+          "series": "Core Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "B-Reverb",
+          "series": "Core Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "B-Stereo",
+          "series": "Core Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "F-Channel",
+          "series": "Florence Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "F-Comp",
+          "series": "Florence Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "F-Vox",
+          "series": "Florence Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "G-DrumTrigger",
+          "series": "Guild Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "G-Tube2",
+          "series": "Guild Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "G-TubeMini",
+          "series": "Guild Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "S-BigVocal",
+          "series": "Session Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "S-Channel",
+          "series": "Session Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "S-Space",
+          "series": "Session Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "S-Stack",
+          "series": "Session Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "S-Tame",
+          "series": "Session Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "S-Vocals",
+          "series": "Session Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "V-ADT 66",
+          "series": "Vintage Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "V-Master 410",
+          "series": "Vintage Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "V-Mu 670",
+          "series": "Vintage Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "V-PEQ 1A",
+          "series": "Vintage Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "V-Tape 15",
+          "series": "Vintage Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "V-Tape 37",
+          "series": "Vintage Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        }
+      ],
+      "guides": [
+        "B-Bender User Guide.pdf",
+        "B-Comp User Guide.pdf",
+        "B-DeBreath User Guide.pdf",
+        "B-Delay User Guide.pdf",
+        "B-Double User Guide.pdf",
+        "B-Fader User Guide.pdf",
+        "B-Harmony User Guide.pdf",
+        "B-LUFS User Guide.pdf",
+        "B-Max2 User Guide.pdf",
+        "B-Max3 User Guide.pdf",
+        "B-Pitch RT User Guide.pdf",
+        "B-Pitch User Guide.pdf",
+        "B-Reverb User Guide.pdf",
+        "B-Stereo User Guide.pdf",
+        "C-Bus 4000G User Guide.pdf",
+        "C-FET 76 User Guide.pdf",
+        "C-Opto 2A User Guide.pdf",
+        "C-Opto 3A User Guide.pdf",
+        "C-Strip 4000E User Guide.pdf",
+        "F-Channel User Guide.pdf",
+        "F-Comp User Guide.pdf",
+        "F-Vox User Guide.pdf",
+        "G-DrumTrigger User Guide.pdf",
+        "G-Tube2 User Guide.pdf",
+        "G-TubeMini User Guide.pdf",
+        "S-BigVocal User Guide.pdf",
+        "S-Channel User Guide.pdf",
+        "S-Space User Guide.pdf",
+        "S-Stack User Guide.pdf",
+        "S-Tame User Guide.pdf",
+        "S-Vocals User Guide.pdf",
+        "V-ADT 66 User Guide.pdf",
+        "V-Master 410 User Guide.pdf",
+        "V-Mu 670 User Guide.pdf",
+        "V-PEQ 1A User Guide.pdf",
+        "V-Tape 15 User Guide.pdf",
+        "V-Tape 37 User Guide.pdf"
+      ],
+      "downloads": {
+        "windows": {
+          "asset": "Breakers-Audio-Windows-v0.1.0.zip",
+          "size": 243262427,
+          "sha256": "3e63724fdb6c47173e5e95f96245658b85a95cdee22c5eacfef6ae14c5f088de",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Breakers-Audio-Windows-v0.1.0.zip"
+        },
+        "macos": {
+          "asset": "Breakers-Audio-macOS-v0.1.0.zip",
+          "size": 434106623,
+          "sha256": "5b469da0f0c07680438497a8f6766013ab53e92c783a83d255fd2752f5f0c4d1",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Breakers-Audio-macOS-v0.1.0.zip"
+        }
+      }
+    },
+    {
+      "id": "fantastic",
+      "name": "FantasticPlugins",
+      "description": "Modern mixing tools in one flat style: EQ, compressor, limiter, multiband, de-esser, gate, reverb, distortion and delay",
+      "plugins": [
+        {
+          "name": "Canopy",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "Cellar",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "Contour EQ",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "Kiln",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "Latch",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "Refrain",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "Shush",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "Taper",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "Terrace",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        }
+      ],
+      "guides": [
+        "Canopy User Guide.pdf",
+        "Cellar User Guide.pdf",
+        "Contour EQ User Guide.pdf",
+        "Kiln User Guide.pdf",
+        "Latch User Guide.pdf",
+        "Refrain User Guide.pdf",
+        "Shush User Guide.pdf",
+        "Taper User Guide.pdf",
+        "Terrace User Guide.pdf"
+      ],
+      "downloads": {
+        "windows": {
+          "asset": "FantasticPlugins-Windows-v0.1.0.zip",
+          "size": 63719499,
+          "sha256": "ff4a3c15f1dff765c98dd01b8ebd27250b2797ab70479f88620843703f4d9eba",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/FantasticPlugins-Windows-v0.1.0.zip"
+        },
+        "macos": {
+          "asset": "FantasticPlugins-macOS-v0.1.0.zip",
+          "size": 113572745,
+          "sha256": "790d04fbb2ee36733379b7f462d90e7414cc449a2e5431df28e3a5c45e4827d8",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/FantasticPlugins-macOS-v0.1.0.zip"
+        }
+      }
+    },
+    {
+      "id": "folkvang",
+      "name": "Folkvang Audio",
+      "description": "Vintage algorithmic reverb with 22 modes",
+      "plugins": [
+        {
+          "name": "EraVerb",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        }
+      ],
+      "guides": [
+        "EraVerb User Guide.pdf"
+      ],
+      "downloads": {
+        "windows": {
+          "asset": "Folkvang-Audio-Windows-v0.1.0.zip",
+          "size": 6999094,
+          "sha256": "7574844b269955363e40148556f274ab7d7293d8f80423f47098f20710c29f76",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Folkvang-Audio-Windows-v0.1.0.zip"
+        },
+        "macos": {
+          "asset": "Folkvang-Audio-macOS-v0.1.0.zip",
+          "size": 12190364,
+          "sha256": "65b7841be6c8e2abbf963e5e60ed8d3c693ec57f9c5bfa95cc230143cac583d5",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Folkvang-Audio-macOS-v0.1.0.zip"
+        }
+      }
+    },
+    {
+      "id": "nucleon",
+      "name": "Nucleon Audio",
+      "description": "Mastering and character: the Exosphere mastering workstation and a record player emulator",
+      "plugins": [
+        {
+          "name": "Exosphere",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "Shellac",
+          "series": null,
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "macos",
+            "windows"
+          ]
+        }
+      ],
+      "guides": [
+        "Exosphere User Guide.pdf",
+        "Shellac User Guide.pdf"
+      ],
+      "downloads": {
+        "windows": {
+          "asset": "Nucleon-Audio-Windows-v0.1.0.zip",
+          "size": 21635130,
+          "sha256": "fa9fc9310f1756b58c5b1ab5550a405b6d9d4475f1eca34062f7ebb3971e5d5c",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Nucleon-Audio-Windows-v0.1.0.zip"
+        },
+        "macos": {
+          "asset": "Nucleon-Audio-macOS-v0.1.0.zip",
+          "size": 34510710,
+          "sha256": "0c7a3098ec3a5f254c1b7bd042973fe88c793dab73b45424271f7949cfdfc4d0",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Nucleon-Audio-macOS-v0.1.0.zip"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,174 @@
+# Release build of the installer, started by hand from the Actions tab (Release > Run workflow).
+#
+# Builds:
+#   Crafted-Audio-Installer-Windows-x64.zip   Crafted Audio Installer.exe (asks for admin rights)
+#   Crafted-Audio-Installer-macOS.zip         Crafted Audio Installer.app (universal: Intel +
+#                                             Apple Silicon, ad-hoc signed, not notarized)
+#   SHA256SUMS.txt                            checksums the installer's self-update checks
+#
+# The asset names must match `selfupdate::asset_name()` in src/selfupdate.rs: the installer finds
+# its own update by name in the latest published release of this repo.
+#
+# With "Create a draft release" on, everything is attached to a draft release; check it on the
+# Releases page and publish it there (drafts are invisible to self-update until published). With
+# it off, the files are only attached to the workflow run (a test build).
+#
+# macOS users clear the download quarantine once, after unzipping:
+#   xattr -dr com.apple.quarantine "/Applications/Crafted Audio Installer.app"
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version tag, e.g. v0.2.0
+        required: true
+        type: string
+      draft_release:
+        description: Create a draft release (off = test build, files on the run page only)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version format, and the same version in Cargo.toml
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Version must look like v1.2.3 (or v1.2.3-beta.1), got '$VERSION'"
+            exit 1
+          fi
+          cargo_version=$(sed -n '/^\[package\]/,/^\[/{s/^version *= *"\(.*\)".*/\1/p}' Cargo.toml)
+          if [ "v$cargo_version" != "$VERSION" ]; then
+            echo "::error::Cargo.toml has version = \"$cargo_version\" but this release is $VERSION. Set version = \"${VERSION#v}\" in Cargo.toml (and run cargo build to update Cargo.lock), commit and push, then run the workflow again."
+            exit 1
+          fi
+          echo "Version $VERSION matches Cargo.toml"
+
+  windows:
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        run: cargo test --locked
+      - name: Build
+        run: cargo build --release --locked
+      - name: Pack
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist, stage | Out-Null
+          Copy-Item target/release/crafted-audio-installer.exe "stage/Crafted Audio Installer.exe"
+          Compress-Archive -Path "stage/Crafted Audio Installer.exe" -DestinationPath dist/Crafted-Audio-Installer-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*.zip
+          if-no-files-found: error
+
+  macos:
+    needs: check
+    runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "10.15"
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust targets (both macOS architectures)
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        run: cargo test --locked
+      - name: Build (Intel and Apple Silicon)
+        run: |
+          cargo build --release --locked --target x86_64-apple-darwin
+          cargo build --release --locked --target aarch64-apple-darwin
+      - name: Universal app bundle, ad-hoc signed
+        run: |
+          set -euo pipefail
+          app="stage/Crafted Audio Installer.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist
+          lipo -create -output "$app/Contents/MacOS/crafted-audio-installer" \
+            target/x86_64-apple-darwin/release/crafted-audio-installer \
+            target/aarch64-apple-darwin/release/crafted-audio-installer
+          lipo -info "$app/Contents/MacOS/crafted-audio-installer"
+          sed "s/__VERSION__/${VERSION#v}/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          # ditto keeps the bundle's modes and signature intact
+          ditto -c -k --sequesterRsrc --keepParent "$app" dist/Crafted-Audio-Installer-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*.zip
+          if-no-files-found: error
+
+  # Linux, for later. Also add a Linux download to VST_Craft's manifest first; the installer
+  # already uses ~/.vst3 and ~/.clap and looks for this asset name.
+  #
+  # linux:
+  #   needs: check
+  #   runs-on: ubuntu-22.04
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - name: System libraries for the window
+  #       run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libwayland-dev
+  #     - uses: Swatinem/rust-cache@v2
+  #     - run: cargo test --locked
+  #     - run: cargo build --release --locked
+  #     - name: Pack
+  #       run: |
+  #         mkdir -p dist
+  #         (cd target/release && zip -X ../../dist/Crafted-Audio-Installer-Linux-x64.zip crafted-audio-installer)
+  #     - uses: actions/upload-artifact@v4
+  #       with:
+  #         name: linux
+  #         path: dist/*.zip
+  #         if-no-files-found: error
+
+  package:
+    needs: [windows, macos] # add linux here when it is enabled
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: in
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find in -name '*.zip' -exec cp {} dist/ \;
+          (cd dist && sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ inputs.version }}
+          path: dist/*
+          if-no-files-found: error
+      - name: Draft release
+        if: ${{ inputs.draft_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$VERSION" dist/* \
+            --draft \
+            --target "$GITHUB_SHA" \
+            --title "Crafted Audio Installer $VERSION" \
+            --generate-notes

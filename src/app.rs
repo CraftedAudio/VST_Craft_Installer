@@ -1,0 +1,814 @@
+//! The window. Network and disk work runs on background threads that report back through a
+//! channel; the UI only reads results.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
+
+use eframe::egui::{self, Color32, RichText};
+
+use crafted_audio_installer::catalog::{self, Catalog, Progress, SuiteStatus};
+use crafted_audio_installer::config::{APP_NAME, Config, VERSION};
+use crafted_audio_installer::daw;
+use crafted_audio_installer::github::Client;
+use crafted_audio_installer::logos;
+use crafted_audio_installer::manifest::Platform;
+use crafted_audio_installer::paths::{Format, InstallDirs, state_dir};
+use crafted_audio_installer::selfupdate::{self, Relaunch, Update};
+use crafted_audio_installer::state::InstalledState;
+
+const DAW_POLL: Duration = Duration::from_secs(3);
+
+/// Logo height in the suite list (points), and the decoded height (pixels) so it stays sharp on
+/// high-DPI screens.
+const LOGO_HEIGHT: f32 = 44.0;
+const LOGO_PIXELS: u32 = 132;
+
+enum Msg {
+    Catalog(Result<Catalog, String>),
+    SelfUpdate(Result<Option<Update>, String>),
+    Daws(Vec<String>),
+    Progress(Progress),
+    /// One suite of a job finished.
+    SuiteDone {
+        name: String,
+        result: Result<(), String>,
+    },
+    JobDone,
+    SelfUpdateApplied(Result<Relaunch, String>),
+}
+
+#[derive(Clone)]
+enum Action {
+    Install(Vec<String>),
+    Uninstall(String),
+}
+
+struct Job {
+    title: String,
+    step: String,
+    downloaded: Option<(u64, u64)>,
+    cancel: Arc<AtomicBool>,
+}
+
+pub struct InstallerApp {
+    config: Config,
+    client: Client,
+    dirs: Result<InstallDirs, String>,
+    state_dir: Result<PathBuf, String>,
+    tx: Sender<Msg>,
+    rx: Receiver<Msg>,
+
+    catalog: Option<Catalog>,
+    loading: bool,
+    load_error: Option<String>,
+    installed: InstalledState,
+    state_error: Option<String>,
+    daws: Vec<String>,
+    self_update: Option<Update>,
+    self_update_error: Option<String>,
+
+    job: Option<Job>,
+    /// Action waiting for "a DAW is running" confirmation.
+    confirm: Option<(Action, Vec<String>)>,
+    log: Vec<(bool, String)>,
+    /// Logo textures by (suite id, dark theme); `None` when the suite has no logo.
+    logos: HashMap<(String, bool), Option<egui::TextureHandle>>,
+}
+
+impl InstallerApp {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let config = Config::from_env();
+        let client = Client::new(config.token.clone());
+        let (tx, rx) = channel();
+        let mut app = InstallerApp {
+            dirs: InstallDirs::standard().map_err(|e| format!("{e:#}")),
+            state_dir: state_dir().map_err(|e| format!("{e:#}")),
+            config,
+            client,
+            tx,
+            rx,
+            catalog: None,
+            loading: false,
+            load_error: None,
+            installed: InstalledState::default(),
+            state_error: None,
+            daws: Vec::new(),
+            self_update: None,
+            self_update_error: None,
+            job: None,
+            confirm: None,
+            log: Vec::new(),
+            logos: HashMap::new(),
+        };
+        app.reload_state();
+        app.refresh(&cc.egui_ctx);
+        app.start_daw_watch(&cc.egui_ctx);
+        app
+    }
+
+    fn reload_state(&mut self) {
+        let result = match &self.state_dir {
+            Ok(dir) => InstalledState::load_from(dir).map_err(|e| format!("{e:#}")),
+            Err(e) => Err(e.clone()),
+        };
+        match result {
+            Ok(s) => {
+                self.installed = s;
+                self.state_error = None;
+            }
+            Err(e) => self.state_error = Some(e),
+        }
+    }
+
+    /// Fetches the plugin manifest and checks for an installer update.
+    fn refresh(&mut self, ctx: &egui::Context) {
+        if self.loading {
+            return;
+        }
+        self.loading = true;
+        self.load_error = None;
+        self.reload_state();
+
+        let (client, config, tx, ctx2) = (
+            self.client.clone(),
+            self.config.clone(),
+            self.tx.clone(),
+            ctx.clone(),
+        );
+        std::thread::spawn(move || {
+            let r = Catalog::load(&client, &config).map_err(|e| format!("{e:#}"));
+            let _ = tx.send(Msg::Catalog(r));
+            ctx2.request_repaint();
+        });
+
+        let (client, repo, tx, ctx2) = (
+            self.client.clone(),
+            self.config.installer_repo.clone(),
+            self.tx.clone(),
+            ctx.clone(),
+        );
+        std::thread::spawn(move || {
+            let r = selfupdate::check(&client, &repo).map_err(|e| format!("{e:#}"));
+            let _ = tx.send(Msg::SelfUpdate(r));
+            ctx2.request_repaint();
+        });
+    }
+
+    fn start_daw_watch(&self, ctx: &egui::Context) {
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let mut last = None;
+            loop {
+                let now = daw::running_daws();
+                if last.as_ref() != Some(&now) {
+                    if tx.send(Msg::Daws(now.clone())).is_err() {
+                        return;
+                    }
+                    ctx.request_repaint();
+                    last = Some(now);
+                }
+                std::thread::sleep(DAW_POLL);
+            }
+        });
+    }
+
+    fn handle_messages(&mut self) {
+        while let Ok(msg) = self.rx.try_recv() {
+            match msg {
+                Msg::Catalog(r) => {
+                    self.loading = false;
+                    match r {
+                        Ok(c) => self.catalog = Some(c),
+                        Err(e) => self.load_error = Some(e),
+                    }
+                }
+                Msg::SelfUpdate(r) => match r {
+                    Ok(u) => {
+                        self.self_update = u;
+                        self.self_update_error = None;
+                    }
+                    // Not fatal: the installer repo may have no release yet.
+                    Err(e) => self.self_update_error = Some(e),
+                },
+                Msg::Daws(d) => self.daws = d,
+                Msg::Progress(p) => {
+                    if let Some(job) = &mut self.job {
+                        match p {
+                            Progress::Downloading { done, total } => {
+                                job.downloaded = Some((done, total))
+                            }
+                            Progress::Step(s) => {
+                                job.downloaded = None;
+                                job.step = s;
+                            }
+                        }
+                    }
+                }
+                Msg::SuiteDone { name, result } => {
+                    match result {
+                        Ok(()) => self.log.push((true, format!("{name}: done"))),
+                        Err(e) => self.log.push((false, format!("{name}: {e}"))),
+                    }
+                    self.reload_state();
+                }
+                Msg::JobDone => {
+                    self.job = None;
+                    self.reload_state();
+                }
+                Msg::SelfUpdateApplied(r) => {
+                    self.job = None;
+                    match r.and_then(|relaunch| relaunch.spawn().map_err(|e| format!("{e:#}"))) {
+                        Ok(()) => std::process::exit(0),
+                        Err(e) => self
+                            .log
+                            .push((false, format!("Installer update failed: {e}"))),
+                    }
+                }
+            }
+        }
+    }
+
+    /// Runs an action, asking first if a DAW is running.
+    fn request(&mut self, action: Action, ctx: &egui::Context) {
+        let running = daw::running_daws();
+        self.daws = running.clone();
+        if running.is_empty() {
+            self.run(action, ctx);
+        } else {
+            self.confirm = Some((action, running));
+        }
+    }
+
+    fn run(&mut self, action: Action, ctx: &egui::Context) {
+        let (Some(catalog), Ok(dirs), Ok(state_dir)) = (
+            self.catalog.clone(),
+            self.dirs.clone(),
+            self.state_dir.clone(),
+        ) else {
+            return;
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (client, tx, ctx) = (self.client.clone(), self.tx.clone(), ctx.clone());
+        let name_of = |id: &str| {
+            catalog
+                .suite(id)
+                .map(|s| s.name.clone())
+                .unwrap_or_else(|| id.to_owned())
+        };
+
+        let title = match &action {
+            Action::Install(ids) if ids.len() == 1 => format!("Installing {}", name_of(&ids[0])),
+            Action::Install(ids) => format!("Installing {} suites", ids.len()),
+            Action::Uninstall(id) => format!("Removing {}", name_of(id)),
+        };
+        self.job = Some(Job {
+            title,
+            step: String::new(),
+            downloaded: None,
+            cancel: cancel.clone(),
+        });
+
+        std::thread::spawn(move || {
+            let send = |m: Msg| {
+                let _ = tx.send(m);
+                ctx.request_repaint();
+            };
+            match action {
+                Action::Install(ids) => {
+                    for id in ids {
+                        if cancel.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let name = catalog
+                            .suite(&id)
+                            .map(|s| s.name.clone())
+                            .unwrap_or(id.clone());
+                        let result = catalog::install_suite(
+                            &client,
+                            &catalog,
+                            &id,
+                            &dirs,
+                            &state_dir,
+                            &cancel,
+                            &mut |p| send(Msg::Progress(p)),
+                        )
+                        .map(|_| ())
+                        .map_err(|e| format!("{e:#}"));
+                        send(Msg::SuiteDone { name, result });
+                    }
+                }
+                Action::Uninstall(id) => {
+                    let name = catalog
+                        .suite(&id)
+                        .map(|s| s.name.clone())
+                        .unwrap_or(id.clone());
+                    send(Msg::Progress(Progress::Step(format!("Removing {name}"))));
+                    let result = catalog::uninstall_suite(&id, &dirs, &state_dir)
+                        .map_err(|e| format!("{e:#}"));
+                    send(Msg::SuiteDone { name, result });
+                }
+            }
+            send(Msg::JobDone);
+        });
+    }
+
+    fn apply_self_update(&mut self, ctx: &egui::Context) {
+        let Some(update) = self.self_update.clone() else {
+            return;
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.job = Some(Job {
+            title: format!("Updating the installer to v{}", update.version),
+            step: "Downloading".to_owned(),
+            downloaded: None,
+            cancel: cancel.clone(),
+        });
+        let (client, tx, ctx) = (self.client.clone(), self.tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let r = selfupdate::apply(&client, &update, &cancel, &mut |done, total| {
+                let _ = tx.send(Msg::Progress(Progress::Downloading { done, total }));
+                ctx.request_repaint();
+            })
+            .map_err(|e| format!("{e:#}"));
+            let _ = tx.send(Msg::SelfUpdateApplied(r));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Decodes and uploads the logos for the current theme the first time they're needed.
+    fn load_logos(&mut self, ctx: &egui::Context, dark: bool) {
+        let Some(catalog) = &self.catalog else { return };
+        for suite in &catalog.manifest.suites {
+            self.logos
+                .entry((suite.id.clone(), dark))
+                .or_insert_with(|| {
+                    let logo = logos::decode(logos::png(&suite.id, dark)?, LOGO_PIXELS)?;
+                    let image = egui::ColorImage::from_rgba_unmultiplied(
+                        [logo.width as usize, logo.height as usize],
+                        &logo.rgba,
+                    );
+                    let name = format!("logo-{}-{}", suite.id, if dark { "dark" } else { "light" });
+                    Some(ctx.load_texture(name, image, egui::TextureOptions::LINEAR))
+                });
+        }
+    }
+
+    fn status_of(&self, suite_id: &str) -> Option<SuiteStatus> {
+        let catalog = self.catalog.as_ref()?;
+        let suite = catalog.suite(suite_id)?;
+        let dirs = self.dirs.as_ref().ok()?;
+        Some(catalog::suite_status(
+            suite,
+            &catalog.manifest.version,
+            self.installed.suites.get(suite_id),
+            Platform::current(),
+            dirs,
+        ))
+    }
+
+    // ---------------------------------------------------------------- drawing
+
+    fn top_bar(&mut self, ui: &mut egui::Ui) -> Option<bool> {
+        let mut refresh = None;
+        ui.horizontal(|ui| {
+            ui.heading(APP_NAME);
+            ui.label(RichText::new(format!("v{VERSION}")).weak());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let enabled = !self.loading && self.job.is_none();
+                if ui
+                    .add_enabled(enabled, egui::Button::new("Check for updates"))
+                    .clicked()
+                {
+                    refresh = Some(true);
+                }
+                if self.loading {
+                    ui.spinner();
+                }
+            });
+        });
+        refresh
+    }
+
+    fn banners(&mut self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
+        if let Some(update) = &self.self_update {
+            banner(ui, Color32::from_rgb(40, 110, 200), |ui| {
+                ui.label(format!("Installer v{} is available.", update.version));
+                if ui
+                    .add_enabled(self.job.is_none(), egui::Button::new("Update installer"))
+                    .clicked()
+                {
+                    actions.push(UiAction::SelfUpdate);
+                }
+                if !update.release_url.is_empty() && ui.link("Release notes").clicked() {
+                    let _ = open::that(&update.release_url);
+                }
+            });
+        }
+        if !self.daws.is_empty() {
+            banner(ui, Color32::from_rgb(200, 140, 20), |ui| {
+                ui.label(format!(
+                    "{} running. Close it before installing so plugin files aren't in use, \
+                     then rescan plugins when you reopen it.",
+                    join_running(&self.daws)
+                ));
+            });
+        }
+        if self.config.token.is_some() {
+            ui.label(
+                RichText::new("Using the access token from VST_CRAFT_TOKEN / GITHUB_TOKEN.")
+                    .weak()
+                    .small(),
+            );
+        }
+        for e in [&self.load_error, &self.state_error].into_iter().flatten() {
+            banner(ui, Color32::from_rgb(190, 50, 50), |ui| {
+                ui.label(e);
+            });
+        }
+        if let Err(e) = &self.dirs {
+            banner(ui, Color32::from_rgb(190, 50, 50), |ui| {
+                ui.label(format!("No install folders: {e}"));
+            });
+        }
+    }
+
+    fn summary(&self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
+        let Some(catalog) = &self.catalog else { return };
+        let m = &catalog.manifest;
+        let date = m.date.split('T').next().unwrap_or(&m.date);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(format!("Latest release: {} ({date})", m.tag)).strong());
+        });
+
+        let mut updates = Vec::new();
+        let mut new = Vec::new();
+        for s in &m.suites {
+            match self.status_of(&s.id) {
+                Some(st) if st.wants_install() => updates.push(s.id.clone()),
+                Some(SuiteStatus::NotInstalled) => new.push(s.id.clone()),
+                _ => {}
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.label(match (updates.len(), new.len()) {
+                (0, 0) => "Everything is up to date.".to_owned(),
+                (u, 0) => plural(u, "suite to update", "suites to update"),
+                (0, n) => plural(n, "new suite", "new suites"),
+                (u, n) => format!(
+                    "{} · {}",
+                    plural(u, "suite to update", "suites to update"),
+                    plural(n, "new suite", "new suites")
+                ),
+            });
+            let idle = self.job.is_none();
+            if !updates.is_empty()
+                && ui
+                    .add_enabled(idle, egui::Button::new("Update all"))
+                    .clicked()
+            {
+                actions.push(UiAction::Run(Action::Install(updates.clone())));
+            }
+            if !new.is_empty()
+                && ui
+                    .add_enabled(idle, egui::Button::new("Install all new"))
+                    .clicked()
+            {
+                actions.push(UiAction::Run(Action::Install(new.clone())));
+            }
+        });
+    }
+
+    fn suite_list(&self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
+        let Some(catalog) = &self.catalog else {
+            if self.loading {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Reading the latest release…");
+                });
+            }
+            return;
+        };
+        let platform = Platform::current();
+        let idle = self.job.is_none();
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for suite in &catalog.manifest.suites {
+                    let Some(status) = self.status_of(&suite.id) else {
+                        continue;
+                    };
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            let logo = self.logos.get(&(suite.id.clone(), ui.visuals().dark_mode));
+                            match logo.and_then(Option::as_ref) {
+                                Some(tex) => {
+                                    let size = tex.size_vec2() * (LOGO_HEIGHT / tex.size_vec2().y);
+                                    ui.add(
+                                        egui::Image::from_texture((tex.id(), size))
+                                            .fit_to_exact_size(size)
+                                            .corner_radius(4.0),
+                                    )
+                                    .on_hover_text(&suite.name);
+                                }
+                                None => {
+                                    ui.label(RichText::new(&suite.name).strong().size(16.0));
+                                }
+                            }
+                            ui.label(
+                                RichText::new(status.label()).color(status_color(&status, ui)),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let installed_by_us =
+                                        self.installed.suites.contains_key(&suite.id);
+                                    if installed_by_us
+                                        && ui
+                                            .add_enabled(idle, egui::Button::new("Remove"))
+                                            .clicked()
+                                    {
+                                        actions.push(UiAction::ConfirmRemove(suite.id.clone()));
+                                    }
+                                    if status.can_install() {
+                                        let label = match status {
+                                            SuiteStatus::NotInstalled => "Install",
+                                            SuiteStatus::UpdateAvailable { .. } => "Update",
+                                            SuiteStatus::UpToDate { .. } => "Reinstall",
+                                            _ => "Install",
+                                        };
+                                        let button = if status.wants_install()
+                                            || matches!(status, SuiteStatus::NotInstalled)
+                                        {
+                                            egui::Button::new(RichText::new(label).strong())
+                                        } else {
+                                            egui::Button::new(label)
+                                        };
+                                        if ui.add_enabled(idle, button).clicked() {
+                                            actions.push(UiAction::Run(Action::Install(vec![
+                                                suite.id.clone(),
+                                            ])));
+                                        }
+                                    }
+                                    if installed_by_us && let Ok(dirs) = &self.dirs {
+                                        let guides = dirs.guides.join(&suite.name);
+                                        if guides.is_dir() && ui.button("User guides").clicked() {
+                                            actions.push(UiAction::Open(guides));
+                                        }
+                                    }
+                                },
+                            );
+                        });
+                        if !suite.description.is_empty() {
+                            ui.label(&suite.description);
+                        }
+                        let plugins: Vec<&str> = suite
+                            .plugins_for(platform)
+                            .map(|p| p.name.as_str())
+                            .collect();
+                        let size = suite
+                            .download_for(platform)
+                            .map(|d| format!(" · {} download", human_size(d.size)))
+                            .unwrap_or_default();
+                        ui.collapsing(
+                            RichText::new(format!(
+                                "{}{size}",
+                                plural(plugins.len(), "plugin", "plugins")
+                            ))
+                            .weak(),
+                            |ui| {
+                                let mut series: Option<&str> = None;
+                                for p in suite.plugins_for(platform) {
+                                    if p.series.as_deref() != series {
+                                        series = p.series.as_deref();
+                                        if let Some(s) = series {
+                                            ui.label(RichText::new(s).strong());
+                                        }
+                                    }
+                                    ui.label(format!(
+                                        "  {}  ({})",
+                                        p.name,
+                                        p.formats.join(", ").to_uppercase()
+                                    ));
+                                }
+                            },
+                        );
+                    });
+                    ui.add_space(4.0);
+                }
+            });
+    }
+
+    fn bottom(&mut self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
+        if let Some(job) = &self.job {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new(&job.title).strong());
+                ui.label(&job.step);
+                if ui.button("Cancel").clicked() {
+                    job.cancel.store(true, Ordering::Relaxed);
+                }
+            });
+            if let Some((done, total)) = job.downloaded {
+                let frac = if total > 0 {
+                    done as f32 / total as f32
+                } else {
+                    0.0
+                };
+                ui.add(egui::ProgressBar::new(frac).text(format!(
+                    "{} / {}",
+                    human_size(done),
+                    human_size(total)
+                )));
+            }
+        }
+        if !self.log.is_empty() {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Activity").weak());
+                if ui.small_button("Clear").clicked() {
+                    actions.push(UiAction::ClearLog);
+                }
+            });
+            egui::ScrollArea::vertical()
+                .max_height(90.0)
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    for (ok, line) in &self.log {
+                        let color = if *ok {
+                            ui.visuals().text_color()
+                        } else {
+                            Color32::from_rgb(220, 80, 80)
+                        };
+                        ui.label(RichText::new(line).color(color));
+                    }
+                });
+        }
+        if let Ok(dirs) = &self.dirs {
+            ui.horizontal_wrapped(|ui| {
+                for f in Format::ALL {
+                    let dir = dirs.plugin_dir(f).clone();
+                    ui.label(
+                        RichText::new(format!("{}: {}", f.label(), dir.display()))
+                            .weak()
+                            .small(),
+                    );
+                    if dir.is_dir() && ui.small_button("Open").clicked() {
+                        actions.push(UiAction::Open(dir));
+                    }
+                }
+            });
+        }
+        if let Some(e) = &self.self_update_error {
+            ui.label(
+                RichText::new(format!("Installer update check: {e}"))
+                    .weak()
+                    .small(),
+            );
+        }
+    }
+
+    fn modals(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>) {
+        let Some((action, running)) = self.confirm.clone() else {
+            return;
+        };
+        let what = match &action {
+            Action::Install(_) => "Install",
+            Action::Uninstall(_) => "Remove",
+        };
+        let modal = egui::Modal::new(egui::Id::unique("daw-confirm")).show(ctx, |ui| {
+            ui.set_max_width(380.0);
+            ui.heading(format!("{} running", join_running(&running)));
+            ui.label(
+                "Plugins that are loaded in a DAW can't be replaced, and the DAW won't see new \
+                 plugins until it rescans. Close the DAW first if you can.",
+            );
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button(format!("{what} anyway")).clicked() {
+                    actions.push(UiAction::Confirmed(action.clone()));
+                }
+                if ui.button("Cancel").clicked() {
+                    actions.push(UiAction::CancelConfirm);
+                }
+            });
+        });
+        if modal.should_close() {
+            actions.push(UiAction::CancelConfirm);
+        }
+    }
+}
+
+/// Things the UI asked for, applied after drawing (to keep borrows simple).
+enum UiAction {
+    Run(Action),
+    ConfirmRemove(String),
+    Confirmed(Action),
+    CancelConfirm,
+    SelfUpdate,
+    Open(PathBuf),
+    ClearLog,
+}
+
+impl eframe::App for InstallerApp {
+    fn logic(&mut self, _ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.handle_messages();
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let mut actions = Vec::new();
+        self.load_logos(&ctx, ui.visuals().dark_mode);
+        let mut refresh = None;
+
+        egui::Panel::top("top").show(ui, |ui| {
+            ui.add_space(6.0);
+            refresh = self.top_bar(ui);
+            self.banners(ui, &mut actions);
+            ui.add_space(4.0);
+        });
+        egui::Panel::bottom("bottom").show(ui, |ui| {
+            ui.add_space(4.0);
+            self.bottom(ui, &mut actions);
+            ui.add_space(4.0);
+        });
+        egui::CentralPanel::default().show(ui, |ui| {
+            self.summary(ui, &mut actions);
+            ui.separator();
+            self.suite_list(ui, &mut actions);
+        });
+        self.modals(&ctx, &mut actions);
+
+        if refresh.is_some() {
+            self.refresh(&ctx);
+        }
+        for a in actions {
+            match a {
+                UiAction::Run(action) => self.request(action, &ctx),
+                UiAction::ConfirmRemove(id) => self.request(Action::Uninstall(id), &ctx),
+                UiAction::Confirmed(action) => {
+                    self.confirm = None;
+                    self.run(action, &ctx);
+                }
+                UiAction::CancelConfirm => self.confirm = None,
+                UiAction::SelfUpdate => self.apply_self_update(&ctx),
+                UiAction::Open(path) => open_folder(&path),
+                UiAction::ClearLog => self.log.clear(),
+            }
+        }
+        if self.job.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+}
+
+fn banner(ui: &mut egui::Ui, color: Color32, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(color.gamma_multiply(0.18))
+        .stroke(egui::Stroke::new(1.0, color))
+        .corner_radius(4.0)
+        .inner_margin(8.0)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(add);
+        });
+    ui.add_space(4.0);
+}
+
+fn status_color(status: &SuiteStatus, ui: &egui::Ui) -> Color32 {
+    match status {
+        SuiteStatus::UpToDate { .. } => Color32::from_rgb(70, 170, 90),
+        SuiteStatus::UpdateAvailable { .. }
+        | SuiteStatus::Missing { .. }
+        | SuiteStatus::FoundOnDisk => Color32::from_rgb(220, 150, 30),
+        SuiteStatus::NotInstalled => Color32::from_rgb(70, 140, 230),
+        SuiteStatus::Unavailable => ui.visuals().weak_text_color(),
+    }
+}
+
+fn join_running(daws: &[String]) -> String {
+    match daws {
+        [one] => format!("{one} is"),
+        many => format!("{} are", many.join(", ")),
+    }
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+fn human_size(bytes: u64) -> String {
+    let mb = bytes as f64 / (1024.0 * 1024.0);
+    if mb >= 1.0 {
+        format!("{mb:.1} MB")
+    } else {
+        format!("{:.0} KB", bytes as f64 / 1024.0)
+    }
+}
+
+fn open_folder(path: &Path) {
+    let _ = open::that(path);
+}

@@ -1,0 +1,8 @@
+# Normalise line endings; keep LF for files run on macOS/Linux runners.
+* text=auto
+*.rs text eol=lf
+*.toml text eol=lf
+*.yml text eol=lf
+*.json text eol=lf
+*.plist text eol=lf
+*.md text eol=lf

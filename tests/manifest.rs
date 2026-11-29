@@ -1,0 +1,107 @@
+//! Checks against the real `manifest.json` from the VST_Craft v0.1.0 release.
+
+use crafted_audio_installer::catalog::{SuiteStatus, suite_status};
+use crafted_audio_installer::manifest::{Manifest, Platform};
+use crafted_audio_installer::paths::InstallDirs;
+use crafted_audio_installer::state::InstalledSuite;
+
+fn fixture() -> Manifest {
+    Manifest::parse(include_str!("fixtures/manifest.json")).expect("fixture parses")
+}
+
+#[test]
+fn parses_v0_1_0() {
+    let m = fixture();
+    assert_eq!(m.schema, 1);
+    assert_eq!(m.version, "0.1.0");
+    assert_eq!(m.tag, "v0.1.0");
+    assert_eq!(m.repository, "CraftedAudio/VST_Craft");
+    let ids: Vec<_> = m.suites.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "aldebaran",
+            "audiocrew",
+            "breakers",
+            "fantastic",
+            "folkvang",
+            "nucleon"
+        ]
+    );
+
+    let breakers = m.suites.iter().find(|s| s.id == "breakers").unwrap();
+    assert_eq!(breakers.name, "Breakers Audio");
+    assert!(breakers.plugins.iter().all(|p| p.series.is_some()));
+    let win = breakers.download_for(Platform::Windows).unwrap();
+    assert_eq!(win.asset, "Breakers-Audio-Windows-v0.1.0.zip");
+    assert_eq!(win.sha256.len(), 64);
+
+    // Asset names don't always follow "<Name>-Audio": use them as given.
+    let fantastic = m.suites.iter().find(|s| s.id == "fantastic").unwrap();
+    assert_eq!(
+        fantastic.download_for(Platform::MacOs).unwrap().asset,
+        "FantasticPlugins-macOS-v0.1.0.zip"
+    );
+    assert!(fantastic.download_for(Platform::Linux).is_none());
+}
+
+#[test]
+fn rejects_other_schemas() {
+    let text = include_str!("fixtures/manifest.json").replacen("\"schema\": 1", "\"schema\": 2", 1);
+    let err = Manifest::parse(&text).unwrap_err().to_string();
+    assert!(err.contains("schema 2"), "{err}");
+}
+
+#[test]
+fn statuses() {
+    let m = fixture();
+    let tmp = tempfile::tempdir().unwrap();
+    let dirs = InstallDirs {
+        vst3: tmp.path().join("VST3"),
+        clap: tmp.path().join("CLAP"),
+        guides: tmp.path().join("Guides"),
+    };
+    let folkvang = m.suites.iter().find(|s| s.id == "folkvang").unwrap();
+    let platform = Platform::Windows;
+
+    assert_eq!(
+        suite_status(folkvang, &m.version, None, platform, &dirs),
+        SuiteStatus::NotInstalled
+    );
+    assert_eq!(
+        suite_status(folkvang, &m.version, None, Platform::Linux, &dirs),
+        SuiteStatus::Unavailable
+    );
+
+    std::fs::create_dir_all(dirs.vst3.join("EraVerb.vst3")).unwrap();
+    assert_eq!(
+        suite_status(folkvang, &m.version, None, platform, &dirs),
+        SuiteStatus::FoundOnDisk
+    );
+
+    let mut inst = InstalledSuite {
+        version: "0.0.9".into(),
+        installed_at: 0,
+        paths: vec![dirs.vst3.join("EraVerb.vst3")],
+    };
+    assert_eq!(
+        suite_status(folkvang, &m.version, Some(&inst), platform, &dirs),
+        SuiteStatus::UpdateAvailable {
+            installed: "0.0.9".into()
+        }
+    );
+    inst.version = "0.1.0".into();
+    assert_eq!(
+        suite_status(folkvang, &m.version, Some(&inst), platform, &dirs),
+        SuiteStatus::UpToDate {
+            installed: "0.1.0".into()
+        }
+    );
+    std::fs::remove_dir(dirs.vst3.join("EraVerb.vst3")).unwrap();
+    assert_eq!(
+        suite_status(folkvang, &m.version, Some(&inst), platform, &dirs),
+        SuiteStatus::Missing {
+            installed: "0.1.0".into()
+        }
+    );
+}
