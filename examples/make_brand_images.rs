@@ -1,16 +1,20 @@
-//! Makes the app icon from the Crafted Audio mark.
+//! Makes the generated brand images.
 //!
 //! ```sh
-//! cargo run --example make_app_icon
+//! cargo run --example make_brand_images
 //! ```
 //!
-//! Reads `assets/brand/crafted-audio-mark.png` (the square "GitHub org avatar", 1000 px) and
-//! writes:
+//! From `assets/brand/crafted-audio-mark.png` (the waveform mark VST_Craft and Crafted Audio
+//! share; the square "GitHub org avatar", 1000 px):
 //! - `assets/brand/app-icon.png`: 512 x 512 with transparent rounded corners (window icon, and
 //!   the source for the macOS `.icns` the release workflow builds with `iconutil`)
 //! - `assets/brand/app-icon.ico`: 16 to 256 px (embedded in the Windows `.exe` by build.rs)
 //!
-//! Run it again if the mark changes.
+//! From `assets/brand/vst-craft-header.png` (VST_Craft's README header):
+//! - `assets/brand/vst-craft-banner.png`: the same with transparent corners, for this repo's
+//!   README (the original's corners are white, which shows on GitHub's dark theme)
+//!
+//! Run it again if either source changes.
 
 use image::codecs::ico::{IcoEncoder, IcoFrame};
 use image::imageops::FilterType;
@@ -19,6 +23,7 @@ use image::{ExtendedColorType, RgbaImage};
 const SOURCE: &str = "assets/brand/crafted-audio-mark.png";
 const PNG_OUT: &str = "assets/brand/app-icon.png";
 const ICO_OUT: &str = "assets/brand/app-icon.ico";
+const BANNER_OUT: &str = "assets/brand/vst-craft-banner.png";
 
 /// Corner radius as a share of the side (close to the rounded square in the primary logo).
 const RADIUS: f32 = 0.2;
@@ -41,6 +46,12 @@ fn main() {
         .encode_images(&frames)
         .expect("write the ico");
     println!("Wrote {PNG_OUT} and {ICO_OUT}");
+
+    vst_craft_installer::logos::vst_craft_banner()
+        .expect("decode the VST_Craft header")
+        .save(BANNER_OUT)
+        .expect("write the banner");
+    println!("Wrote {BANNER_OUT}");
 }
 
 /// Makes the corners outside a rounded square transparent, anti-aliased.

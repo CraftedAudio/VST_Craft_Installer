@@ -3,7 +3,7 @@
 //!   `C:\Program Files\Common Files\VST3` and `CLAP` needs them). Debug builds run as the current
 //!   user so `cargo run` works from a normal terminal; run that terminal as administrator to
 //!   test installs.
-//! - the app icon (`assets/brand/app-icon.ico`, made by `cargo run --example make_app_icon`)
+//! - the app icon (`assets/brand/app-icon.ico`, made by `cargo run --example make_brand_images`)
 //!   and version details shown in the file's Properties.
 
 fn main() {
@@ -20,15 +20,17 @@ fn main() {
             } else {
                 ExecutionLevel::AsInvoker
             };
-            embed_manifest(new_manifest("CraftedAudio.Installer").requested_execution_level(level))
-                .expect("unable to embed the Windows manifest");
+            embed_manifest(
+                new_manifest("CraftedAudio.VSTCraftInstaller").requested_execution_level(level),
+            )
+            .expect("unable to embed the Windows manifest");
 
             winresource::WindowsResource::new()
                 .set_icon("assets/brand/app-icon.ico")
-                .set("ProductName", "Crafted Audio Installer")
-                .set("FileDescription", "Crafted Audio Installer")
+                .set("ProductName", "VST_Craft Installer")
+                .set("FileDescription", "VST_Craft Installer")
                 .set("CompanyName", "Crafted Audio")
-                .set("OriginalFilename", "Crafted Audio Installer.exe")
+                .set("OriginalFilename", "VST_Craft Installer.exe")
                 .compile()
                 .expect("unable to embed the Windows icon (needs the Windows SDK's rc.exe)");
         }

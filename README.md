@@ -1,14 +1,12 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/crafted-audio-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/brand/crafted-audio-light.png">
-    <img alt="Crafted Audio" src="assets/brand/crafted-audio-light.png" width="440">
-  </picture>
+  <img alt="VST_Craft" src="assets/brand/vst-craft-banner.png" width="640">
 </p>
 
-# Crafted Audio Installer
+# VST_Craft Installer
 
-A desktop installer and updater for the Crafted Audio plugin suites built in
+The desktop installer and updater for **VST_Craft**, the plug-in suites from
+[Crafted Audio](#crafted-audio): FantasticPlugins, Breakers Audio, Nucleon Audio, Aldebaran
+Audio, Folkvang Audio and Audio Crew, built in
 [CraftedAudio/VST_Craft](https://github.com/CraftedAudio/VST_Craft). Written in Rust with
 [egui](https://github.com/emilk/egui); runs on Windows and macOS, with Linux prepared.
 
@@ -43,8 +41,9 @@ A desktop installer and updater for the Crafted Audio plugin suites built in
   again, even if the folders for new installs change later. To move a suite, remove it and
   install it again.
 - Keeps track of what it installed, and where, in `installed.json` (Windows:
-  `C:\ProgramData\Crafted Audio\Installer`; macOS: `~/Library/Application Support/Crafted Audio
-  Installer`). Updates remove plugins that were dropped from a suite.
+  `C:\ProgramData\Crafted Audio\VST_Craft Installer`; macOS: `~/Library/Application
+  Support/Crafted Audio/VST_Craft Installer`). Updates remove plugins that were dropped from a
+  suite.
 - **Remove…** uninstalls a suite: the plugins and user guides it installed, or plugins of that
   suite copied in by hand. A checkbox also deletes the user's own files the suite's plugins
   saved (presets, settings, drum kits, grooves, recorded audio), in `Documents/<Suite>` and
@@ -57,14 +56,14 @@ A desktop installer and updater for the Crafted Audio plugin suites built in
 
 ## Using it
 
-**Windows:** unzip `Crafted-Audio-Installer-Windows-x64.zip` and run `Crafted Audio Installer.exe`.
+**Windows:** unzip `VST_Craft-Installer-Windows-x64.zip` and run `VST_Craft Installer.exe`.
 It asks for administrator rights because the plugin folders are under `Program Files`.
 
-**macOS:** unzip `Crafted-Audio-Installer-macOS.zip`, move `Crafted Audio Installer.app` to
+**macOS:** unzip `VST_Craft-Installer-macOS.zip`, move `VST_Craft Installer.app` to
 Applications, then clear the download quarantine once (the app is ad-hoc signed, not notarized):
 
 ```sh
-xattr -dr com.apple.quarantine "/Applications/Crafted Audio Installer.app"
+xattr -dr com.apple.quarantine "/Applications/VST_Craft Installer.app"
 ```
 
 Running it straight from Downloads without that step makes macOS run a read-only copy, and
@@ -136,7 +135,7 @@ The release workflow shows how to combine them with `lipo` and wrap them in the 
 2. Actions tab, **Release**, *Run workflow*, with the same version (e.g. `v0.2.0`). The run stops
    at once if the two don't match.
 3. It builds Windows and macOS (universal, ad-hoc signed) and attaches
-   `Crafted-Audio-Installer-Windows-x64.zip`, `Crafted-Audio-Installer-macOS.zip` and
+   `VST_Craft-Installer-Windows-x64.zip`, `VST_Craft-Installer-macOS.zip` and
    `SHA256SUMS.txt` to a draft release. Check it on the Releases page, then publish it.
 
 Installed copies find the update once the release is published (drafts and pre-releases are
@@ -167,11 +166,11 @@ src/
   settings.rs    settings.json: the folders picked for new installs
   daw.rs         running-DAW detection
   selfupdate.rs  installer self-update
-  logos.rs       embedded suite logos, cropped and scaled for the list
+  logos.rs       embedded VST_Craft, Crafted Audio and suite logos, cropped and scaled
   config.rs      repos, token, names
 assets/logos/    <suite id>-dark.png / -light.png, from VST_Craft's Manuals/Images
-assets/brand/    Crafted Audio logos, the app icon made from the mark, the repo social preview
-examples/        make_app_icon.rs: regenerates the app icon
+assets/brand/    VST_Craft and Crafted Audio logos, the app icon, the repo social preview
+examples/        make_brand_images.rs: regenerates the app icon and the README banner
 build.rs         Windows manifest (admin rights for release builds), icon and version info
 packaging/macos/ Info.plist for the .app bundle
 tests/           integration tests; fixtures/manifest.json is the real v0.1.0 manifest
@@ -179,19 +178,24 @@ tests/           integration tests; fixtures/manifest.json is the real v0.1.0 ma
 
 ## Branding
 
-The Crafted Audio logos in [assets/brand](assets/brand) (2x PNGs):
+The app is **VST_Craft Installer**, a Crafted Audio product: the window shows the VST_Craft
+banner with "Installer" at the top left and the Crafted Audio logo at the top right. The icon is
+the waveform mark both brands share. The files are in [assets/brand](assets/brand):
 
 | File | Used for |
 |---|---|
-| `crafted-audio-dark.png` / `-light.png` | Primary logo: top of the window (matching the theme) and this README |
-| `crafted-audio-mark.png` | The mark on its own (the GitHub org avatar); source of the app icon |
+| `vst-craft-header.png` | VST_Craft's README header (from VST_Craft's `Manuals/Images/VST_Craft`): the app's logo, top left of the window |
+| `vst-craft-banner.png` | The same with transparent corners (generated): the top of this README |
+| `crafted-audio-dark.png` / `-light.png` | Crafted Audio primary logo (2x): top right of the window, matching the theme, and this README |
+| `crafted-audio-mark.png` | The shared mark (the Crafted Audio GitHub org avatar, 1000 px): source of the app icon |
+| `app-icon.png` / `app-icon.ico` | The app icon (generated): window, Windows `.exe` and macOS `.app` |
 | `social-preview.png` | The repo's social preview (1280 x 640): upload it under the repo's **Settings > General > Social preview** |
 
-`cargo run --example make_app_icon` rounds the mark's corners into `assets/brand/app-icon.png`
-(window icon, and the macOS `.icns` the release workflow makes) and `app-icon.ico` (embedded in
-the Windows `.exe` by [build.rs](build.rs), which needs the Windows SDK's `rc.exe`, installed
-with Visual Studio's C++ tools and on GitHub's Windows runners). Run it again if the mark
-changes.
+`cargo run --example make_brand_images` makes the generated files: it rounds the mark's corners
+into `app-icon.png` (also the source of the macOS `.icns` the release workflow makes) and
+`app-icon.ico` (embedded in the Windows `.exe` by [build.rs](build.rs), which needs the Windows
+SDK's `rc.exe`, installed with Visual Studio's C++ tools and on GitHub's Windows runners), and
+writes `vst-craft-banner.png`. Run it again if a source image changes.
 
 ## Suite logos
 
@@ -199,6 +203,19 @@ The logos in [assets/logos](assets/logos) are copies of the "Primary logo" / "Su
 VST_Craft's `Manuals/Images` (the same ones the user guides use), renamed to the suite id from
 the manifest. For a new suite, add `<id>-dark.png` and `<id>-light.png` and the id to the list
 in [src/logos.rs](src/logos.rs). Until then the suite's name is shown as text.
+
+## Crafted Audio
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/crafted-audio-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/crafted-audio-light.png">
+    <img alt="Crafted Audio" src="assets/brand/crafted-audio-light.png" width="300">
+  </picture>
+</p>
+
+VST_Craft and the VST_Craft Installer are made by Crafted Audio, the home of FantasticPlugins,
+Breakers Audio, Nucleon Audio, Aldebaran Audio, Folkvang Audio and Audio Crew.
 
 ## License
 

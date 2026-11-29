@@ -10,16 +10,16 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, RichText};
 
-use crafted_audio_installer::catalog::{self, Catalog, Progress, SuiteStatus};
-use crafted_audio_installer::config::{APP_NAME, Config, VERSION};
-use crafted_audio_installer::daw;
-use crafted_audio_installer::github::Client;
-use crafted_audio_installer::logos;
-use crafted_audio_installer::manifest::Platform;
-use crafted_audio_installer::paths::{FolderKind, InstallDirs, state_dir, suite_data_dirs};
-use crafted_audio_installer::selfupdate::{self, Relaunch, Update};
-use crafted_audio_installer::settings::Settings;
-use crafted_audio_installer::state::InstalledState;
+use vst_craft_installer::catalog::{self, Catalog, Progress, SuiteStatus};
+use vst_craft_installer::config::{APP_NAME, Config, VENDOR, VERSION};
+use vst_craft_installer::daw;
+use vst_craft_installer::github::Client;
+use vst_craft_installer::logos;
+use vst_craft_installer::manifest::Platform;
+use vst_craft_installer::paths::{FolderKind, InstallDirs, state_dir, suite_data_dirs};
+use vst_craft_installer::selfupdate::{self, Relaunch, Update};
+use vst_craft_installer::settings::Settings;
+use vst_craft_installer::state::InstalledState;
 
 const DAW_POLL: Duration = Duration::from_secs(3);
 /// How long "Copy path" shows "Copied!" after a click.
@@ -30,8 +30,10 @@ const COPIED_FOR: Duration = Duration::from_millis(1500);
 const LOGO_HEIGHT: f32 = 44.0;
 const LOGO_PIXELS: u32 = 132;
 
-/// Height of the Crafted Audio logo at the top (points).
+/// Height of the VST_Craft banner at the top (points).
 const HEADER_HEIGHT: f32 = 64.0;
+/// Height of the Crafted Audio logo at the top right (points).
+const BRAND_HEIGHT: f32 = 40.0;
 
 enum Msg {
     Catalog(Result<Catalog, String>),
@@ -97,8 +99,19 @@ pub struct InstallerApp {
     log: Vec<(bool, String)>,
     /// Logo textures by (suite id, dark theme); `None` when the suite has no logo.
     logos: HashMap<(String, bool), Option<egui::TextureHandle>>,
-    /// The Crafted Audio logo, for the light (`[0]`) and dark (`[1]`) theme.
-    header: [Option<egui::TextureHandle>; 2],
+    /// The VST_Craft banner: the app's own logo.
+    vst_craft: Option<egui::TextureHandle>,
+    /// The Crafted Audio logo (the company brand), for the light (`[0]`) and dark (`[1]`) theme.
+    crafted_audio: [Option<egui::TextureHandle>; 2],
+}
+
+/// Uploads a decoded logo as a texture.
+fn texture(ctx: &egui::Context, name: &str, logo: logos::Logo) -> egui::TextureHandle {
+    let image = egui::ColorImage::from_rgba_unmultiplied(
+        [logo.width as usize, logo.height as usize],
+        &logo.rgba,
+    );
+    ctx.load_texture(name, image, egui::TextureOptions::LINEAR)
 }
 
 impl InstallerApp {
@@ -129,17 +142,17 @@ impl InstallerApp {
             remove: None,
             log: Vec::new(),
             logos: HashMap::new(),
-            header: [false, true].map(|dark| {
-                let logo = logos::decode(logos::header_png(dark), (HEADER_HEIGHT * 3.0) as u32)?;
-                let image = egui::ColorImage::from_rgba_unmultiplied(
-                    [logo.width as usize, logo.height as usize],
-                    &logo.rgba,
-                );
-                let name = if dark { "header-dark" } else { "header-light" };
-                Some(
-                    cc.egui_ctx
-                        .load_texture(name, image, egui::TextureOptions::LINEAR),
-                )
+            vst_craft: logos::decode_vst_craft((HEADER_HEIGHT * 3.0) as u32)
+                .map(|logo| texture(&cc.egui_ctx, "vst-craft", logo)),
+            crafted_audio: [false, true].map(|dark| {
+                let png = logos::crafted_audio_png(dark);
+                let logo = logos::decode(png, (BRAND_HEIGHT * 3.0) as u32)?;
+                let name = if dark {
+                    "crafted-audio-dark"
+                } else {
+                    "crafted-audio-light"
+                };
+                Some(texture(&cc.egui_ctx, name, logo))
             }),
         };
         app.reload_state();
@@ -499,15 +512,12 @@ impl InstallerApp {
     fn top_bar(&mut self, ui: &mut egui::Ui) -> Option<bool> {
         let mut refresh = None;
         ui.horizontal(|ui| {
-            match &self.header[ui.visuals().dark_mode as usize] {
+            // The app: VST_Craft banner + "Installer".
+            match &self.vst_craft {
                 Some(tex) => {
                     let size = tex.size_vec2() * (HEADER_HEIGHT / tex.size_vec2().y);
-                    ui.add(
-                        egui::Image::from_texture((tex.id(), size))
-                            .fit_to_exact_size(size)
-                            .corner_radius(8),
-                    )
-                    .on_hover_text(APP_NAME);
+                    ui.add(egui::Image::from_texture((tex.id(), size)).fit_to_exact_size(size))
+                        .on_hover_text(APP_NAME);
                     ui.vertical(|ui| {
                         ui.add_space(8.0);
                         ui.label(RichText::new("Installer").strong().size(18.0));
@@ -520,6 +530,17 @@ impl InstallerApp {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // The company: Crafted Audio, top right.
+                if let Some(tex) = &self.crafted_audio[ui.visuals().dark_mode as usize] {
+                    let size = tex.size_vec2() * (BRAND_HEIGHT / tex.size_vec2().y);
+                    ui.add(
+                        egui::Image::from_texture((tex.id(), size))
+                            .fit_to_exact_size(size)
+                            .corner_radius(6),
+                    )
+                    .on_hover_text(format!("{APP_NAME} is made by {VENDOR}"));
+                    ui.add_space(8.0);
+                }
                 let enabled = !self.loading && self.job.is_none();
                 if ui
                     .add_enabled(enabled, egui::Button::new("Check for updates"))

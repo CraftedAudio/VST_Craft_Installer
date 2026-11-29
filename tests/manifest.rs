@@ -1,9 +1,9 @@
 //! Checks against the real `manifest.json` from the VST_Craft v0.1.0 release.
 
-use crafted_audio_installer::catalog::{SuiteStatus, suite_status};
-use crafted_audio_installer::manifest::{Manifest, Platform};
-use crafted_audio_installer::paths::InstallDirs;
-use crafted_audio_installer::state::InstalledSuite;
+use vst_craft_installer::catalog::{SuiteStatus, suite_status};
+use vst_craft_installer::manifest::{Manifest, Platform};
+use vst_craft_installer::paths::InstallDirs;
+use vst_craft_installer::state::InstalledSuite;
 
 fn fixture() -> Manifest {
     Manifest::parse(include_str!("fixtures/manifest.json")).expect("fixture parses")

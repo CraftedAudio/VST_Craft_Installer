@@ -172,22 +172,17 @@ impl FolderKind {
 
 /// Folder for the installer's own state (`installed.json`, `settings.json`).
 ///
-/// On Windows this is machine-wide (`C:\ProgramData\Crafted Audio\Installer`) because the plugins
-/// are installed machine-wide; elsewhere it is per user.
+/// `<vendor>/<app>`: on Windows machine-wide (`C:\ProgramData\Crafted Audio\VST_Craft Installer`)
+/// because the plugins are installed machine-wide; elsewhere per user (macOS:
+/// `~/Library/Application Support/Crafted Audio/VST_Craft Installer`).
 pub fn state_dir() -> Result<PathBuf> {
     #[cfg(target_os = "windows")]
-    {
-        let base = std::env::var_os("ProgramData")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
-        Ok(base.join(VENDOR).join("Installer"))
-    }
+    let base = std::env::var_os("ProgramData")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
     #[cfg(not(target_os = "windows"))]
-    {
-        Ok(dirs::data_dir()
-            .context("No application data folder")?
-            .join(crate::config::APP_NAME))
-    }
+    let base = dirs::data_dir().context("No application data folder")?;
+    Ok(base.join(VENDOR).join(crate::config::APP_NAME))
 }
 
 #[cfg(test)]

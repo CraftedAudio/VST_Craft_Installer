@@ -3,13 +3,13 @@
 
 mod app;
 
-use crafted_audio_installer::catalog::{Catalog, suite_status};
-use crafted_audio_installer::config::{APP_NAME, Config, VERSION};
-use crafted_audio_installer::github::Client;
-use crafted_audio_installer::manifest::Platform;
-use crafted_audio_installer::paths::{InstallDirs, state_dir};
-use crafted_audio_installer::settings::Settings;
-use crafted_audio_installer::state::InstalledState;
+use vst_craft_installer::catalog::{Catalog, suite_status};
+use vst_craft_installer::config::{APP_NAME, Config, VERSION};
+use vst_craft_installer::github::Client;
+use vst_craft_installer::manifest::Platform;
+use vst_craft_installer::paths::{InstallDirs, state_dir};
+use vst_craft_installer::settings::Settings;
+use vst_craft_installer::state::InstalledState;
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -39,13 +39,11 @@ fn main() -> anyhow::Result<()> {
     .map_err(|e| anyhow::anyhow!("Could not open the window: {e}"))
 }
 
-/// The Crafted Audio mark for the title bar and taskbar.
+/// The app icon (the waveform mark) for the title bar and taskbar.
 fn window_icon() -> std::sync::Arc<eframe::egui::IconData> {
-    let icon = crafted_audio_installer::logos::decode_plain(
-        crafted_audio_installer::logos::APP_ICON_PNG,
-        256,
-    )
-    .expect("embedded icon decodes");
+    let icon =
+        vst_craft_installer::logos::decode_plain(vst_craft_installer::logos::APP_ICON_PNG, 256)
+            .expect("embedded icon decodes");
     std::sync::Arc::new(eframe::egui::IconData {
         rgba: icon.rgba,
         width: icon.width,

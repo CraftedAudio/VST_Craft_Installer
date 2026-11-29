@@ -1,5 +1,5 @@
 [package]
-name = "crafted-audio-installer"
+name = "vst-craft-installer"
 version = "0.1.0"
 edition = "2024"
 description = "Installs and updates the Crafted Audio plugin suites from VST_Craft releases"

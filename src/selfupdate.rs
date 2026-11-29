@@ -2,8 +2,8 @@
 //!
 //! Release assets (made by `.github/workflows/release.yml`):
 //!
-//! - `Crafted-Audio-Installer-Windows-x64.zip`: `Crafted Audio Installer.exe`
-//! - `Crafted-Audio-Installer-macOS.zip`: `Crafted Audio Installer.app` (universal, ad-hoc signed)
+//! - `VST_Craft-Installer-Windows-x64.zip`: `VST_Craft Installer.exe`
+//! - `VST_Craft-Installer-macOS.zip`: `VST_Craft Installer.app` (universal, ad-hoc signed)
 //! - `SHA256SUMS.txt`: `<sha256>  <asset name>` lines
 //!
 //! The SHA-256 comes from GitHub's asset `digest` when present, otherwise from `SHA256SUMS.txt`.
@@ -24,11 +24,11 @@ pub const SUMS_ASSET: &str = "SHA256SUMS.txt";
 /// The asset name for this platform, or `None` where no build is published yet.
 pub fn asset_name() -> Option<&'static str> {
     if cfg!(target_os = "windows") {
-        Some("Crafted-Audio-Installer-Windows-x64.zip")
+        Some("VST_Craft-Installer-Windows-x64.zip")
     } else if cfg!(target_os = "macos") {
-        Some("Crafted-Audio-Installer-macOS.zip")
+        Some("VST_Craft-Installer-macOS.zip")
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        Some("Crafted-Audio-Installer-Linux-x64.zip")
+        Some("VST_Craft-Installer-Linux-x64.zip")
     } else {
         None
     }
@@ -202,8 +202,8 @@ fn replace_current(unpacked: &Path) -> Result<Relaunch> {
         if bundle.to_string_lossy().contains("/AppTranslocation/") {
             bail!(
                 "macOS is running the installer from a temporary read-only copy. Move \
-                 \"Crafted Audio Installer\" to Applications, run \
-                 `xattr -dr com.apple.quarantine \"/Applications/Crafted Audio Installer.app\"` \
+                 \"VST_Craft Installer\" to Applications, run \
+                 `xattr -dr com.apple.quarantine \"/Applications/VST_Craft Installer.app\"` \
                  in Terminal, open it again and retry the update."
             );
         }
@@ -239,25 +239,21 @@ mod tests {
     fn reads_sha256sums() {
         let h = "a".repeat(64);
         let text = format!(
-            "{h}  Crafted-Audio-Installer-macOS.zip\n{}  *Other.zip\n",
+            "{h}  VST_Craft-Installer-macOS.zip\n{}  *Other.zip\n",
             "b".repeat(64)
         );
-        assert_eq!(
-            parse_sums(&text, "Crafted-Audio-Installer-macOS.zip"),
-            Some(h)
-        );
+        assert_eq!(parse_sums(&text, "VST_Craft-Installer-macOS.zip"), Some(h));
         assert_eq!(parse_sums(&text, "Other.zip"), Some("b".repeat(64)));
         assert_eq!(parse_sums(&text, "Missing.zip"), None);
     }
 
     #[test]
     fn finds_app_bundle() {
-        let exe = Path::new(
-            "/Applications/Crafted Audio Installer.app/Contents/MacOS/crafted-audio-installer",
-        );
+        let exe =
+            Path::new("/Applications/VST_Craft Installer.app/Contents/MacOS/vst-craft-installer");
         assert_eq!(
             current_app_bundle(exe),
-            Some(PathBuf::from("/Applications/Crafted Audio Installer.app"))
+            Some(PathBuf::from("/Applications/VST_Craft Installer.app"))
         );
         assert_eq!(current_app_bundle(Path::new("/usr/local/bin/x")), None);
     }

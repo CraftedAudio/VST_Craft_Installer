@@ -12,7 +12,7 @@ pub const PLUGINS_REPO: &str = "CraftedAudio/VST_Craft";
 pub const INSTALLER_REPO: &str = "CraftedAudio/VST_Craft_Installer";
 
 /// Name shown in the window title and used for folders.
-pub const APP_NAME: &str = "Crafted Audio Installer";
+pub const APP_NAME: &str = "VST_Craft Installer";
 
 /// Vendor folder name for guides and state.
 pub const VENDOR: &str = "Crafted Audio";

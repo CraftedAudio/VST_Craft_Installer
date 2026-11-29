@@ -1,8 +1,8 @@
 # Release build of the installer, started by hand from the Actions tab (Release > Run workflow).
 #
 # Builds:
-#   Crafted-Audio-Installer-Windows-x64.zip   Crafted Audio Installer.exe (asks for admin rights)
-#   Crafted-Audio-Installer-macOS.zip         Crafted Audio Installer.app (universal: Intel +
+#   VST_Craft-Installer-Windows-x64.zip   VST_Craft Installer.exe (asks for admin rights)
+#   VST_Craft-Installer-macOS.zip         VST_Craft Installer.app (universal: Intel +
 #                                             Apple Silicon, ad-hoc signed, not notarized)
 #   SHA256SUMS.txt                            checksums the installer's self-update checks
 #
@@ -14,7 +14,7 @@
 # it off, the files are only attached to the workflow run (a test build).
 #
 # macOS users clear the download quarantine once, after unzipping:
-#   xattr -dr com.apple.quarantine "/Applications/Crafted Audio Installer.app"
+#   xattr -dr com.apple.quarantine "/Applications/VST_Craft Installer.app"
 
 name: Release
 
@@ -70,8 +70,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist, stage | Out-Null
-          Copy-Item target/release/crafted-audio-installer.exe "stage/Crafted Audio Installer.exe"
-          Compress-Archive -Path "stage/Crafted Audio Installer.exe" -DestinationPath dist/Crafted-Audio-Installer-Windows-x64.zip
+          Copy-Item target/release/vst-craft-installer.exe "stage/VST_Craft Installer.exe"
+          Compress-Archive -Path "stage/VST_Craft Installer.exe" -DestinationPath dist/VST_Craft-Installer-Windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -98,12 +98,12 @@ jobs:
       - name: Universal app bundle, ad-hoc signed
         run: |
           set -euo pipefail
-          app="stage/Crafted Audio Installer.app"
+          app="stage/VST_Craft Installer.app"
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist
-          lipo -create -output "$app/Contents/MacOS/crafted-audio-installer" \
-            target/x86_64-apple-darwin/release/crafted-audio-installer \
-            target/aarch64-apple-darwin/release/crafted-audio-installer
-          lipo -info "$app/Contents/MacOS/crafted-audio-installer"
+          lipo -create -output "$app/Contents/MacOS/vst-craft-installer" \
+            target/x86_64-apple-darwin/release/vst-craft-installer \
+            target/aarch64-apple-darwin/release/vst-craft-installer
+          lipo -info "$app/Contents/MacOS/vst-craft-installer"
           sed "s/__VERSION__/${VERSION#v}/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
           plutil -lint "$app/Contents/Info.plist"
           # App icon: an .iconset from assets/brand/app-icon.png (512 px), then .icns
@@ -120,7 +120,7 @@ jobs:
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
           # ditto keeps the bundle's modes and signature intact
-          ditto -c -k --sequesterRsrc --keepParent "$app" dist/Crafted-Audio-Installer-macOS.zip
+          ditto -c -k --sequesterRsrc --keepParent "$app" dist/VST_Craft-Installer-macOS.zip
       - uses: actions/upload-artifact@v4
         with:
           name: macos
@@ -143,7 +143,7 @@ jobs:
   #     - name: Pack
   #       run: |
   #         mkdir -p dist
-  #         (cd target/release && zip -X ../../dist/Crafted-Audio-Installer-Linux-x64.zip crafted-audio-installer)
+  #         (cd target/release && zip -X ../../dist/VST_Craft-Installer-Linux-x64.zip vst-craft-installer)
   #     - uses: actions/upload-artifact@v4
   #       with:
   #         name: linux
@@ -181,5 +181,5 @@ jobs:
           gh release create "$VERSION" dist/* \
             --draft \
             --target "$GITHUB_SHA" \
-            --title "Crafted Audio Installer $VERSION" \
+            --title "VST_Craft Installer $VERSION" \
             --generate-notes

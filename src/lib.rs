@@ -1,4 +1,4 @@
-//! Crafted Audio Installer: installs and updates the VST_Craft plugin suites from GitHub releases.
+//! VST_Craft Installer: installs and updates the VST_Craft plugin suites from GitHub releases.
 
 pub mod catalog;
 pub mod config;
