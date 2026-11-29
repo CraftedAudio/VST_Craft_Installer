@@ -38,7 +38,7 @@ fn main() -> anyhow::Result<()> {
     .map_err(|e| anyhow::anyhow!("Could not open the window: {e}"))
 }
 
-/// The VST_Craft mark for the title bar and taskbar.
+/// The Crafted Audio mark for the title bar and taskbar.
 fn window_icon() -> std::sync::Arc<eframe::egui::IconData> {
     let icon = crafted_audio_installer::logos::decode_plain(
         crafted_audio_installer::logos::APP_ICON_PNG,

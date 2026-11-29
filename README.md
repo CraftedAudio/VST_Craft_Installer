@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/crafted-audio-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/crafted-audio-light.png">
+    <img alt="Crafted Audio" src="assets/brand/crafted-audio-light.png" width="440">
+  </picture>
+</p>
+
 # Crafted Audio Installer
 
 A desktop installer and updater for the Crafted Audio plugin suites built in
@@ -145,7 +153,7 @@ src/
   logos.rs       embedded suite logos, cropped and scaled for the list
   config.rs      repos, token, names
 assets/logos/    <suite id>-dark.png / -light.png, from VST_Craft's Manuals/Images
-assets/brand/    VST_Craft banner and the app icon made from it
+assets/brand/    Crafted Audio logos, the app icon made from the mark, the repo social preview
 examples/        make_app_icon.rs: regenerates the app icon
 build.rs         Windows manifest (admin rights for release builds), icon and version info
 packaging/macos/ Info.plist for the .app bundle
@@ -154,13 +162,19 @@ tests/           integration tests; fixtures/manifest.json is the real v0.1.0 ma
 
 ## Branding
 
-The app uses the VST_Craft logo: the banner at the top of the window is VST_Craft's README
-header ([assets/brand/vst-craft-header.png](assets/brand/vst-craft-header.png)), and the app
-icon is the round mark from it. `cargo run --example make_app_icon` crops the mark into
-`assets/brand/app-icon.png` (window icon, and the macOS `.icns` the release workflow makes) and
-`app-icon.ico` (embedded in the Windows `.exe` by [build.rs](build.rs), which needs the Windows
-SDK's `rc.exe`, installed with Visual Studio's C++ tools and on GitHub's Windows runners). Run it
-again if the header changes.
+The Crafted Audio logos in [assets/brand](assets/brand) (2x PNGs):
+
+| File | Used for |
+|---|---|
+| `crafted-audio-dark.png` / `-light.png` | Primary logo: top of the window (matching the theme) and this README |
+| `crafted-audio-mark.png` | The mark on its own (the GitHub org avatar); source of the app icon |
+| `social-preview.png` | The repo's social preview (1280 x 640): upload it under the repo's **Settings > General > Social preview** |
+
+`cargo run --example make_app_icon` rounds the mark's corners into `assets/brand/app-icon.png`
+(window icon, and the macOS `.icns` the release workflow makes) and `app-icon.ico` (embedded in
+the Windows `.exe` by [build.rs](build.rs), which needs the Windows SDK's `rc.exe`, installed
+with Visual Studio's C++ tools and on GitHub's Windows runners). Run it again if the mark
+changes.
 
 ## Suite logos
 

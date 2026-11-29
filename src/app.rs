@@ -27,7 +27,7 @@ const DAW_POLL: Duration = Duration::from_secs(3);
 const LOGO_HEIGHT: f32 = 44.0;
 const LOGO_PIXELS: u32 = 132;
 
-/// Height of the VST_Craft banner at the top (points).
+/// Height of the Crafted Audio logo at the top (points).
 const HEADER_HEIGHT: f32 = 64.0;
 
 enum Msg {
@@ -80,8 +80,8 @@ pub struct InstallerApp {
     log: Vec<(bool, String)>,
     /// Logo textures by (suite id, dark theme); `None` when the suite has no logo.
     logos: HashMap<(String, bool), Option<egui::TextureHandle>>,
-    /// The VST_Craft banner.
-    header: Option<egui::TextureHandle>,
+    /// The Crafted Audio logo, for the light (`[0]`) and dark (`[1]`) theme.
+    header: [Option<egui::TextureHandle>; 2],
 }
 
 impl InstallerApp {
@@ -108,13 +108,17 @@ impl InstallerApp {
             confirm: None,
             log: Vec::new(),
             logos: HashMap::new(),
-            header: logos::decode_header((HEADER_HEIGHT * 3.0) as u32).map(|logo| {
+            header: [false, true].map(|dark| {
+                let logo = logos::decode(logos::header_png(dark), (HEADER_HEIGHT * 3.0) as u32)?;
                 let image = egui::ColorImage::from_rgba_unmultiplied(
                     [logo.width as usize, logo.height as usize],
                     &logo.rgba,
                 );
-                cc.egui_ctx
-                    .load_texture("vst-craft-header", image, egui::TextureOptions::LINEAR)
+                let name = if dark { "header-dark" } else { "header-light" };
+                Some(
+                    cc.egui_ctx
+                        .load_texture(name, image, egui::TextureOptions::LINEAR),
+                )
             }),
         };
         app.reload_state();
@@ -388,10 +392,15 @@ impl InstallerApp {
     fn top_bar(&mut self, ui: &mut egui::Ui) -> Option<bool> {
         let mut refresh = None;
         ui.horizontal(|ui| {
-            match &self.header {
+            match &self.header[ui.visuals().dark_mode as usize] {
                 Some(tex) => {
                     let size = tex.size_vec2() * (HEADER_HEIGHT / tex.size_vec2().y);
-                    ui.add(egui::Image::from_texture((tex.id(), size)).fit_to_exact_size(size));
+                    ui.add(
+                        egui::Image::from_texture((tex.id(), size))
+                            .fit_to_exact_size(size)
+                            .corner_radius(8),
+                    )
+                    .on_hover_text(APP_NAME);
                     ui.vertical(|ui| {
                         ui.add_space(8.0);
                         ui.label(RichText::new("Installer").strong().size(18.0));

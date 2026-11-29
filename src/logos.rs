@@ -10,43 +10,18 @@
 
 use image::{RgbaImage, imageops::FilterType};
 
-/// The VST_Craft banner (from VST_Craft's README header) for the top of the window.
-pub const HEADER_PNG: &[u8] = include_bytes!("../assets/brand/vst-craft-header.png");
+/// The Crafted Audio primary logo for the top of the window: `dark` for dark UI themes (light
+/// text on the brand's dark background), otherwise dark text on white. Crop with [`decode`].
+pub fn header_png(dark: bool) -> &'static [u8] {
+    if dark {
+        include_bytes!("../assets/brand/crafted-audio-dark.png")
+    } else {
+        include_bytes!("../assets/brand/crafted-audio-light.png")
+    }
+}
 
-/// The app icon (the VST_Craft mark), 512 x 512 with transparent corners.
+/// The app icon (the Crafted Audio mark), 512 x 512 with transparent rounded corners.
 pub const APP_ICON_PNG: &[u8] = include_bytes!("../assets/brand/app-icon.png");
-
-/// Decodes the banner, with its white page-coloured corners made transparent, scaled to at most
-/// `max_height` pixels high.
-pub fn decode_header(max_height: u32) -> Option<Logo> {
-    let mut img = image::load_from_memory_with_format(HEADER_PNG, image::ImageFormat::Png)
-        .ok()?
-        .to_rgba8();
-    clear_corners(&mut img, 48);
-    Some(scale(img, max_height))
-}
-
-/// The banner's rounded corners sit on opaque white (it was drawn for a white page). Within
-/// `size` px of each corner, turns that white into transparency: a pixel's alpha comes from how
-/// far it is from white towards the banner colour, so the anti-aliased edge stays smooth.
-fn clear_corners(img: &mut RgbaImage, size: u32) {
-    let (w, h) = img.dimensions();
-    if w < size * 2 || h < size * 2 {
-        return;
-    }
-    let bg = img.get_pixel(size, size).0;
-    let bg_lum = (bg[0] as f32 + bg[1] as f32 + bg[2] as f32) / 3.0;
-    for y in (0..size).chain(h - size..h) {
-        for x in (0..size).chain(w - size..w) {
-            let p = img.get_pixel_mut(x, y);
-            let lum = (p[0] as f32 + p[1] as f32 + p[2] as f32) / 3.0;
-            let white = ((lum - bg_lum) / (255.0 - bg_lum)).clamp(0.0, 1.0);
-            if white > 0.0 {
-                *p = image::Rgba([bg[0], bg[1], bg[2], ((1.0 - white) * 255.0).round() as u8]);
-            }
-        }
-    }
-}
 
 /// Decodes a PNG as-is (no cropping), scaled to at most `max_height` pixels high.
 pub fn decode_plain(png: &[u8], max_height: u32) -> Option<Logo> {
@@ -192,12 +167,13 @@ mod tests {
         assert_eq!((icon.width, icon.height), (256, 256));
         // Transparent rounded corners.
         assert_eq!(icon.rgba[3], 0);
-        let header = decode_header(320).unwrap();
-        assert_eq!(header.height, 320);
-        assert!(header.width > header.height * 3);
-        assert_eq!(header.rgba[3], 0, "top-left corner is transparent");
-        let centre = ((160 * header.width + 40) * 4 + 3) as usize;
-        assert_eq!(header.rgba[centre], 255, "the banner itself stays opaque");
+        for dark in [true, false] {
+            let full = image::load_from_memory(header_png(dark)).unwrap();
+            let header = decode(header_png(dark), 10_000).unwrap();
+            assert!(header.height < full.height(), "margins should be cropped");
+            assert!(header.width > header.height * 2, "a wide wordmark");
+            assert_eq!(decode(header_png(dark), 192).unwrap().height, 192);
+        }
     }
 
     #[test]

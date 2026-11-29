@@ -1,28 +1,31 @@
-//! Makes the app icon from the VST_Craft README header (the rounded-square mark on its left).
+//! Makes the app icon from the Crafted Audio mark.
 //!
 //! ```sh
 //! cargo run --example make_app_icon
 //! ```
 //!
-//! Reads `assets/brand/vst-craft-header.png` and writes:
+//! Reads `assets/brand/crafted-audio-mark.png` (the square "GitHub org avatar", 1000 px) and
+//! writes:
 //! - `assets/brand/app-icon.png`: 512 x 512 with transparent rounded corners (window icon, and
 //!   the source for the macOS `.icns` the release workflow builds with `iconutil`)
 //! - `assets/brand/app-icon.ico`: 16 to 256 px (embedded in the Windows `.exe` by build.rs)
 //!
-//! Run it again if the header changes. The mark in the header is about 170 px, so the larger
-//! sizes are scaled up; swap in a bigger source here if one is made.
+//! Run it again if the mark changes.
 
 use image::codecs::ico::{IcoEncoder, IcoFrame};
 use image::imageops::FilterType;
-use image::{ExtendedColorType, Rgba, RgbaImage};
+use image::{ExtendedColorType, RgbaImage};
 
-const SOURCE: &str = "assets/brand/vst-craft-header.png";
+const SOURCE: &str = "assets/brand/crafted-audio-mark.png";
 const PNG_OUT: &str = "assets/brand/app-icon.png";
 const ICO_OUT: &str = "assets/brand/app-icon.ico";
 
+/// Corner radius as a share of the side (close to the rounded square in the primary logo).
+const RADIUS: f32 = 0.2;
+
 fn main() {
-    let header = image::open(SOURCE).expect("read the header").to_rgba8();
-    let icon = extract_mark(&header);
+    let mark = image::open(SOURCE).expect("read the mark").to_rgba8();
+    let icon = round_corners(mark);
     let icon = image::imageops::resize(&icon, 512, 512, FilterType::Lanczos3);
     icon.save(PNG_OUT).expect("write the png");
 
@@ -40,60 +43,21 @@ fn main() {
     println!("Wrote {PNG_OUT} and {ICO_OUT}");
 }
 
-/// Finds the rounded square (lighter than the banner background) in the left part of the
-/// header, and returns it with its corners made transparent.
-fn extract_mark(header: &RgbaImage) -> RgbaImage {
-    let (w, h) = header.dimensions();
-    // Banner background: inside the banner, left of the mark, vertically centred.
-    let bg = header.get_pixel(24, h / 2).0;
-    let differs = |p: [u8; 4]| p.iter().take(3).zip(bg).any(|(a, b)| a.abs_diff(b) > 6);
-
-    // The mark is the first thing from the left; it ends where a column is background again
-    // (before the "VST_Craft" text starts).
-    let column_has_mark = |x: u32| (8..h - 8).any(|y| differs(header.get_pixel(x, y).0));
-    let x0 = (24..w / 2)
-        .find(|&x| column_has_mark(x))
-        .expect("no mark found");
-    let x1 = (x0..w / 2)
-        .find(|&x| !column_has_mark(x))
-        .expect("mark has no end")
-        - 1;
-    let rows: Vec<u32> = (8..h - 8)
-        .filter(|&y| (x0..=x1).any(|x| differs(header.get_pixel(x, y).0)))
-        .collect();
-    let (y0, y1) = (rows[0], *rows.last().unwrap());
-    assert!(x1 > x0 && y1 > y0, "no mark found in the header");
-    let side = (x1 - x0 + 1).max(y1 - y0 + 1);
-    let crop = image::imageops::crop_imm(header, x0, y0, side, side).to_image();
-
-    // Corner radius: on the top row, how far in the square's colour starts.
-    let first = (0..side)
-        .find(|&x| differs(crop.get_pixel(x, 0).0))
-        .unwrap_or(0);
-    let radius = (first as f32 * 1.7).max(side as f32 * 0.2);
-    let fill = *crop.get_pixel(side / 2, 3);
-
-    let mut out = RgbaImage::new(side, side);
+/// Makes the corners outside a rounded square transparent, anti-aliased.
+fn round_corners(mut img: RgbaImage) -> RgbaImage {
+    let side = img.width().min(img.height());
+    let img_side = image::imageops::crop(&mut img, 0, 0, side, side).to_image();
+    let mut out = img_side;
     let half = side as f32 / 2.0;
-    for (x, y, p) in crop.enumerate_pixels() {
+    let radius = side as f32 * RADIUS;
+    for (x, y, p) in out.enumerate_pixels_mut() {
         // Signed distance from the pixel centre to the rounded square's edge (negative inside).
         let (px, py) = (x as f32 + 0.5 - half, y as f32 + 0.5 - half);
         let (qx, qy) = (px.abs() - (half - radius), py.abs() - (half - radius));
         let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
         let dist = outside + qx.max(qy).min(0.0) - radius;
-        let alpha = (0.5 - dist).clamp(0.0, 1.0);
-        // Edge pixels are blended with the banner background; use the square's own fill there.
-        let colour = if dist > -1.5 { fill } else { *p };
-        out.put_pixel(
-            x,
-            y,
-            Rgba([
-                colour[0],
-                colour[1],
-                colour[2],
-                (alpha * 255.0).round() as u8,
-            ]),
-        );
+        let coverage = (0.5 - dist).clamp(0.0, 1.0);
+        p[3] = (p[3] as f32 * coverage).round() as u8;
     }
     out
 }
