@@ -123,6 +123,33 @@ impl InstallDirs {
     }
 }
 
+/// Folders where a suite's plugins keep the user's own files, for the suite named `suite_name`.
+///
+/// VST_Craft's plugins store presets, settings, drum kits, grooves and recorded audio (e.g.
+/// VocalPitch Pro's captures) in `Documents/<suite folder>/<plugin>`, and small files shared
+/// between plugins in `<temp>/<suite folder>`. The suite folder is the suite's name (see
+/// `Suite::folder` in each VST_Craft `*_kit` crate, which matches the manifest's suite names).
+///
+/// These belong to the user running the installer, so on Windows the installer must be
+/// elevated as that same user (the normal case with UAC) to find them.
+pub fn suite_data_dirs(suite_name: &str) -> Vec<PathBuf> {
+    // The name becomes one folder under Documents and temp, and those folders get deleted:
+    // refuse anything that isn't a plain, single folder name.
+    let plain = !suite_name.trim().is_empty()
+        && suite_name != "."
+        && suite_name != ".."
+        && !suite_name.contains(['/', '\\', ':']);
+    if !plain {
+        return Vec::new();
+    }
+    let documents = dirs::document_dir().or_else(|| dirs::home_dir().map(|h| h.join("Documents")));
+    documents
+        .into_iter()
+        .chain(Some(std::env::temp_dir()))
+        .map(|base| base.join(suite_name))
+        .collect()
+}
+
 /// One of the three install folders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FolderKind {
@@ -160,5 +187,23 @@ pub fn state_dir() -> Result<PathBuf> {
         Ok(dirs::data_dir()
             .context("No application data folder")?
             .join(crate::config::APP_NAME))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data_dirs_only_for_plain_names() {
+        let dirs = suite_data_dirs("Folkvang Audio");
+        assert!(!dirs.is_empty());
+        assert!(dirs.iter().all(|d| d.ends_with("Folkvang Audio")));
+        for bad in ["", "  ", ".", "..", "a/b", r"a\b", "C:"] {
+            assert!(
+                suite_data_dirs(bad).is_empty(),
+                "{bad:?} must not give a folder"
+            );
+        }
     }
 }

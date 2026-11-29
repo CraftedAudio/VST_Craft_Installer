@@ -219,7 +219,7 @@ pub fn uninstall(suite: &InstalledSuite, fallback: &InstallDirs) -> Result<()> {
 }
 
 /// Removes now-empty folders above `path`, stopping at the VST3 / CLAP / guides folders.
-fn prune_empty_parents(path: &Path, dirs: &InstallDirs) {
+pub fn prune_empty_parents(path: &Path, dirs: &InstallDirs) {
     let bases = [&dirs.vst3, &dirs.clap, &dirs.guides];
     let Some(base) = bases.iter().find(|b| path.starts_with(b)) else {
         return;

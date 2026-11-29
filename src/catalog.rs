@@ -1,7 +1,7 @@
 //! The latest release, what's installed, and the install/update/remove operations that tie them
 //! together. No UI here, so it can be tested and reused.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -11,7 +11,7 @@ use crate::config::Config;
 use crate::github::{Asset, Client, Release};
 use crate::install;
 use crate::manifest::{Manifest, Platform, Suite, parse_version};
-use crate::paths::{Format, InstallDirs};
+use crate::paths::{Format, InstallDirs, suite_data_dirs};
 use crate::state::{InstalledState, InstalledSuite};
 
 pub const MANIFEST_ASSET: &str = "manifest.json";
@@ -164,17 +164,70 @@ pub fn suite_status(
 /// Plugins of this suite already in the format folders, either in `<Suite>/<Series>/` (where this
 /// installer puts them) or directly in the folder (copied there by hand).
 fn found_on_disk(suite: &Suite, platform: Platform, dirs: &InstallDirs) -> bool {
-    suite.plugins_for(platform).any(|plugin| {
-        Format::ALL.iter().any(|&f| {
+    !found_paths(suite, platform, dirs).is_empty()
+}
+
+/// This suite's plugins found in the format folders (nested or loose), and its guide folder.
+pub fn found_paths(suite: &Suite, platform: Platform, dirs: &InstallDirs) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for plugin in suite.plugins_for(platform) {
+        for f in Format::ALL {
             let base = dirs.plugin_dir(f);
             let file = format!("{}.{}", plugin.name, f.extension());
             let mut nested = base.join(&suite.name);
             if let Some(series) = &plugin.series {
                 nested.push(series);
             }
-            nested.join(&file).exists() || base.join(&file).exists()
-        })
-    })
+            for path in [nested.join(&file), base.join(&file)] {
+                if std::fs::symlink_metadata(&path).is_ok() && !found.contains(&path) {
+                    found.push(path);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Removes a suite: what this installer recorded for it, or (for plugins copied by hand) its
+/// plugins found in `search` folders. With `remove_data`, also deletes the user's files the
+/// suite's plugins saved ([`suite_data_dirs`]). Returns a line per thing removed.
+pub fn remove_suite(
+    suite: &Suite,
+    search: &[InstallDirs],
+    state_dir: &Path,
+    remove_data: bool,
+) -> Result<Vec<String>> {
+    let mut done = Vec::new();
+    let mut state = InstalledState::load_from(state_dir)?;
+    if let Some(installed) = state.suites.get(&suite.id).cloned() {
+        let fallback = search.first().context("No install folders")?;
+        install::uninstall(&installed, fallback)?;
+        state.suites.remove(&suite.id);
+        state.save_to(state_dir)?;
+        done.push(format!("Removed the {} plugins", suite.name));
+    }
+    // Also anything still found (hand-copied copies, or a record that missed something).
+    for dirs in search {
+        let mut paths = found_paths(suite, Platform::current(), dirs);
+        let guides = dirs.guides.join(&suite.name);
+        if guides.is_dir() {
+            paths.push(guides);
+        }
+        for path in paths {
+            install::remove_path(&path)?;
+            install::prune_empty_parents(&path, dirs);
+            done.push(format!("Removed {}", path.display()));
+        }
+    }
+    if remove_data {
+        for dir in suite_data_dirs(&suite.name) {
+            if dir.exists() {
+                install::remove_path(&dir)?;
+                done.push(format!("Deleted saved files in {}", dir.display()));
+            }
+        }
+    }
+    Ok(done)
 }
 
 #[derive(Debug, Clone)]
@@ -252,18 +305,6 @@ pub fn install_suite(
     Ok(installed)
 }
 
-/// Removes a suite this installer installed, from the folders it was installed to (`dirs` only
-/// matters for records that predate remembered folders).
-pub fn uninstall_suite(suite_id: &str, dirs: &InstallDirs, state_dir: &Path) -> Result<()> {
-    let mut state = InstalledState::load_from(state_dir)?;
-    let Some(installed) = state.suites.get(suite_id).cloned() else {
-        bail!("{suite_id} was not installed by this installer");
-    };
-    install::uninstall(&installed, dirs)?;
-    state.suites.remove(suite_id);
-    state.save_to(state_dir)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,5 +334,66 @@ mod tests {
         assert_eq!(target_dirs(Some(&inst), &new), dirs("/custom"));
         inst.dirs = None; // a record from before folders were remembered
         assert_eq!(target_dirs(Some(&inst), &new), new);
+    }
+
+    fn folkvang() -> Suite {
+        let m = Manifest::parse(include_str!("../tests/fixtures/manifest.json")).unwrap();
+        m.suites.into_iter().find(|s| s.id == "folkvang").unwrap()
+    }
+
+    // remove_data stays false here: it deletes from the real Documents folder.
+    #[test]
+    fn removes_hand_copied_and_recorded_plugins() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state_dir = tmp.path().join("state");
+        let suite = folkvang();
+        let plugin = &suite.plugins_for(Platform::current()).next().unwrap().name;
+        let d = InstallDirs {
+            vst3: tmp.path().join("VST3"),
+            clap: tmp.path().join("CLAP"),
+            guides: tmp.path().join("Guides"),
+        };
+
+        // Copied by hand: loose in the VST3 folder and nested in the CLAP folder.
+        let loose = d.vst3.join(format!("{plugin}.vst3"));
+        std::fs::create_dir_all(loose.join("Contents")).unwrap();
+        let nested = d.clap.join(&suite.name).join(format!("{plugin}.clap"));
+        std::fs::create_dir_all(nested.parent().unwrap()).unwrap();
+        std::fs::write(&nested, "clap").unwrap();
+        let other = d.vst3.join("Someone Else.vst3");
+        std::fs::create_dir_all(&other).unwrap();
+        assert_eq!(found_paths(&suite, Platform::current(), &d).len(), 2);
+
+        let lines = remove_suite(&suite, std::slice::from_ref(&d), &state_dir, false).unwrap();
+        assert_eq!(lines.len(), 2);
+        assert!(!loose.exists() && !nested.exists());
+        assert!(
+            !d.clap.join(&suite.name).exists(),
+            "emptied suite folder pruned"
+        );
+        assert!(other.exists(), "other plugins are kept");
+
+        // Recorded by this installer: removed and forgotten.
+        let recorded = d.vst3.join(&suite.name).join(format!("{plugin}.vst3"));
+        std::fs::create_dir_all(&recorded).unwrap();
+        let mut state = InstalledState::default();
+        state.suites.insert(
+            suite.id.clone(),
+            InstalledSuite {
+                version: "0.1.0".into(),
+                installed_at: 0,
+                paths: vec![recorded.clone()],
+                dirs: Some(d.clone()),
+            },
+        );
+        state.save_to(&state_dir).unwrap();
+        remove_suite(&suite, std::slice::from_ref(&d), &state_dir, false).unwrap();
+        assert!(!recorded.exists());
+        assert!(
+            InstalledState::load_from(&state_dir)
+                .unwrap()
+                .suites
+                .is_empty()
+        );
     }
 }

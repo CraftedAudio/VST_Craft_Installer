@@ -16,7 +16,7 @@ use crafted_audio_installer::daw;
 use crafted_audio_installer::github::Client;
 use crafted_audio_installer::logos;
 use crafted_audio_installer::manifest::Platform;
-use crafted_audio_installer::paths::{FolderKind, InstallDirs, state_dir};
+use crafted_audio_installer::paths::{FolderKind, InstallDirs, state_dir, suite_data_dirs};
 use crafted_audio_installer::selfupdate::{self, Relaunch, Update};
 use crafted_audio_installer::settings::Settings;
 use crafted_audio_installer::state::InstalledState;
@@ -44,13 +44,19 @@ enum Msg {
         result: Result<(), String>,
     },
     JobDone,
+    /// A line for the activity log.
+    Log(String),
     SelfUpdateApplied(Result<Relaunch, String>),
 }
 
 #[derive(Clone)]
 enum Action {
     Install(Vec<String>),
-    Uninstall(String),
+    /// Remove a suite's plugins; `data` also deletes the files its plugins saved.
+    Uninstall {
+        id: String,
+        data: bool,
+    },
 }
 
 struct Job {
@@ -86,6 +92,8 @@ pub struct InstallerApp {
     job: Option<Job>,
     /// Action waiting for "a DAW is running" confirmation.
     confirm: Option<(Action, Vec<String>)>,
+    /// The "Remove <suite>" dialog, while open.
+    remove: Option<RemoveDialog>,
     log: Vec<(bool, String)>,
     /// Logo textures by (suite id, dark theme); `None` when the suite has no logo.
     logos: HashMap<(String, bool), Option<egui::TextureHandle>>,
@@ -118,6 +126,7 @@ impl InstallerApp {
             self_update_error: None,
             job: None,
             confirm: None,
+            remove: None,
             log: Vec::new(),
             logos: HashMap::new(),
             header: [false, true].map(|dark| {
@@ -311,6 +320,7 @@ impl InstallerApp {
                     }
                     self.reload_state();
                 }
+                Msg::Log(line) => self.log.push((true, line)),
                 Msg::JobDone => {
                     self.job = None;
                     self.reload_state();
@@ -360,7 +370,7 @@ impl InstallerApp {
         let title = match &action {
             Action::Install(ids) if ids.len() == 1 => format!("Installing {}", name_of(&ids[0])),
             Action::Install(ids) => format!("Installing {} suites", ids.len()),
-            Action::Uninstall(id) => format!("Removing {}", name_of(id)),
+            Action::Uninstall { id, .. } => format!("Removing {}", name_of(id)),
         };
         self.job = Some(Job {
             title,
@@ -398,16 +408,32 @@ impl InstallerApp {
                         send(Msg::SuiteDone { name, result });
                     }
                 }
-                Action::Uninstall(id) => {
-                    let name = catalog
-                        .suite(&id)
-                        .map(|s| s.name.clone())
-                        .unwrap_or(id.clone());
-                    send(Msg::Progress(Progress::Step(format!("Removing {name}"))));
-                    // Older records without folders were installed to the standard ones.
-                    let result = catalog::uninstall_suite(&id, &standard, &state_dir)
+                Action::Uninstall { id, data } => {
+                    let Some(suite) = catalog.suite(&id) else {
+                        send(Msg::JobDone);
+                        return;
+                    };
+                    send(Msg::Progress(Progress::Step(format!(
+                        "Removing {}",
+                        suite.name
+                    ))));
+                    // Standard folders first: older records without folders were installed
+                    // there, and hand-copied plugins usually are. Then the chosen folders.
+                    let mut search = vec![standard];
+                    if !search.contains(&dirs) {
+                        search.push(dirs);
+                    }
+                    let result = catalog::remove_suite(suite, &search, &state_dir, data)
+                        .map(|lines| {
+                            for line in lines {
+                                send(Msg::Log(line));
+                            }
+                        })
                         .map_err(|e| format!("{e:#}"));
-                    send(Msg::SuiteDone { name, result });
+                    send(Msg::SuiteDone {
+                        name: suite.name.clone(),
+                        result,
+                    });
                 }
             }
             send(Msg::JobDone);
@@ -647,11 +673,18 @@ impl InstallerApp {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    let installed_by_us =
-                                        self.installed.suites.contains_key(&suite.id);
-                                    if installed_by_us
+                                    // Anything to remove: plugins (ours or copied by hand), or
+                                    // files the plugins saved.
+                                    let removable = self.installed.suites.contains_key(&suite.id)
+                                        || status == SuiteStatus::FoundOnDisk
+                                        || suite_data_dirs(&suite.name).iter().any(|d| d.exists());
+                                    if removable
                                         && ui
-                                            .add_enabled(idle, egui::Button::new("Remove"))
+                                            .add_enabled(idle, egui::Button::new("Remove…"))
+                                            .on_hover_text(
+                                                "Remove the plug-ins, and optionally your saved \
+                                                 presets and files",
+                                            )
                                             .clicked()
                                     {
                                         actions.push(UiAction::ConfirmRemove(suite.id.clone()));
@@ -891,13 +924,135 @@ impl InstallerApp {
         }
     }
 
+    /// Opens the "Remove <suite>" dialog with what there is to remove.
+    fn open_remove(&mut self, id: String) {
+        let Some(suite) = self.catalog.as_ref().and_then(|c| c.suite(&id)) else {
+            return;
+        };
+        let plugins = self.installed.suites.contains_key(&id)
+            || self.status_of(&id) == Some(SuiteStatus::FoundOnDisk);
+        let data: Vec<(PathBuf, u64)> = suite_data_dirs(&suite.name)
+            .into_iter()
+            .filter(|d| d.exists())
+            .map(|d| {
+                let size = dir_size(&d);
+                (d, size)
+            })
+            .collect();
+        self.remove = Some(RemoveDialog {
+            name: suite.name.clone(),
+            // Nothing but saved files: deleting them is the only thing to do.
+            delete_data: !plugins,
+            id,
+            plugins,
+            data,
+        });
+    }
+
+    fn remove_dialog(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>) {
+        let Some(dialog) = &mut self.remove else {
+            return;
+        };
+        let name = dialog.name.clone();
+        let modal = egui::Modal::new(egui::Id::unique("remove-suite")).show(ctx, |ui| {
+            ui.set_max_width(460.0);
+            if dialog.plugins {
+                ui.heading(format!("Remove {name}?"));
+                ui.label(format!(
+                    "This removes the {name} plug-ins (VST3 and CLAP) and their user guides. \
+                     Projects that use them will open without them until you install them again."
+                ));
+            } else {
+                ui.heading(format!("Delete saved files for {name}?"));
+                ui.label(format!(
+                    "The {name} plug-ins aren't installed, but they left files."
+                ));
+            }
+            ui.add_space(6.0);
+
+            if dialog.data.is_empty() {
+                ui.label(RichText::new(format!("No saved files were found for {name}.")).weak());
+            } else {
+                if dialog.plugins {
+                    ui.checkbox(
+                        &mut dialog.delete_data,
+                        "Also delete my presets and saved files",
+                    );
+                }
+                ui.label(
+                    RichText::new(
+                        "Your own presets, settings, drum kits, grooves and recorded audio \
+                         that the plug-ins saved, in:",
+                    )
+                    .weak()
+                    .small(),
+                );
+                for (dir, size) in &dialog.data {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("{}  ({})", dir.display(), human_size(*size)))
+                                .monospace()
+                                .small(),
+                        );
+                        if ui.small_button("Open").clicked() {
+                            actions.push(UiAction::Open(dir.clone()));
+                        }
+                    });
+                }
+                if dialog.delete_data {
+                    ui.label(
+                        RichText::new(
+                            "These files can't be recovered. Projects that use your own presets \
+                             or recordings from these plug-ins may not load as they did. Copy \
+                             anything you want to keep first.",
+                        )
+                        .color(Color32::from_rgb(220, 150, 30)),
+                    );
+                } else if dialog.plugins {
+                    ui.label(
+                        RichText::new(
+                            "Leave this off to keep them, for example when you're moving the \
+                             plug-ins to another folder: they'll still be there after you \
+                             install again.",
+                        )
+                        .weak()
+                        .small(),
+                    );
+                }
+            }
+
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let label = match (dialog.plugins, dialog.delete_data) {
+                    (true, false) => "Remove",
+                    (true, true) => "Remove and delete files",
+                    (false, _) => "Delete files",
+                };
+                let can = dialog.plugins || !dialog.data.is_empty();
+                if ui.add_enabled(can, egui::Button::new(label)).clicked() {
+                    actions.push(UiAction::RemoveConfirmed(Action::Uninstall {
+                        id: dialog.id.clone(),
+                        data: dialog.delete_data && !dialog.data.is_empty(),
+                    }));
+                }
+                if ui.button("Cancel").clicked() {
+                    actions.push(UiAction::RemoveCancelled);
+                }
+            });
+        });
+        if modal.should_close() {
+            actions.push(UiAction::RemoveCancelled);
+        }
+    }
+
     fn modals(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>) {
+        self.remove_dialog(ctx, actions);
         let Some((action, running)) = self.confirm.clone() else {
             return;
         };
         let what = match &action {
             Action::Install(_) => "Install",
-            Action::Uninstall(_) => "Remove",
+            Action::Uninstall { .. } => "Remove",
         };
         let modal = egui::Modal::new(egui::Id::unique("daw-confirm")).show(ctx, |ui| {
             ui.set_max_width(380.0);
@@ -934,6 +1089,32 @@ enum UiAction {
     PickFolder(FolderKind),
     ResetFolder(FolderKind),
     CopyPath(FolderKind, PathBuf),
+    RemoveConfirmed(Action),
+    RemoveCancelled,
+}
+
+/// What the "Remove <suite>" dialog offers.
+struct RemoveDialog {
+    id: String,
+    name: String,
+    /// There are plugins to remove (installed by us, or copied by hand).
+    plugins: bool,
+    /// Folders with files the plugins saved, and their sizes.
+    data: Vec<(PathBuf, u64)>,
+    delete_data: bool,
+}
+
+/// Total size of the files under `path` (symlinks are not followed).
+fn dir_size(path: &Path) -> u64 {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if !meta.is_dir() {
+        return meta.len();
+    }
+    std::fs::read_dir(path)
+        .map(|entries| entries.flatten().map(|e| dir_size(&e.path())).sum())
+        .unwrap_or(0)
 }
 
 impl eframe::App for InstallerApp {
@@ -971,7 +1152,12 @@ impl eframe::App for InstallerApp {
         for a in actions {
             match a {
                 UiAction::Run(action) => self.request(action, &ctx),
-                UiAction::ConfirmRemove(id) => self.request(Action::Uninstall(id), &ctx),
+                UiAction::ConfirmRemove(id) => self.open_remove(id),
+                UiAction::RemoveConfirmed(action) => {
+                    self.remove = None;
+                    self.request(action, &ctx);
+                }
+                UiAction::RemoveCancelled => self.remove = None,
                 UiAction::Confirmed(action) => {
                     self.confirm = None;
                     self.run(action, &ctx);

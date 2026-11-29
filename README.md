@@ -44,7 +44,14 @@ A desktop installer and updater for the Crafted Audio plugin suites built in
   install it again.
 - Keeps track of what it installed, and where, in `installed.json` (Windows:
   `C:\ProgramData\Crafted Audio\Installer`; macOS: `~/Library/Application Support/Crafted Audio
-  Installer`). Updates remove plugins that were dropped from a suite; "Remove" uninstalls a suite.
+  Installer`). Updates remove plugins that were dropped from a suite.
+- **Remove…** uninstalls a suite: the plugins and user guides it installed, or plugins of that
+  suite copied in by hand. A checkbox also deletes the user's own files the suite's plugins
+  saved (presets, settings, drum kits, grooves, recorded audio), in `Documents/<Suite>` and
+  `<temp>/<Suite>`; it's off by default, so removing to move to another folder keeps them. When
+  only those files are left, Remove offers to delete them. The files belong to the signed-in
+  user; on Windows the installer finds them as long as that user approves the admin prompt
+  (a different admin account would have its own Documents folder).
 - Warns when a DAW is running and asks before installing or removing.
 - Updates itself from the latest release of this repo.
 
