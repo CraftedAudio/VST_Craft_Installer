@@ -120,8 +120,9 @@ ignored). Self-update checks the download against GitHub's asset digest, or `SHA
 refuses to update without one. Keep the asset names in step with `asset_name()` in
 [src/selfupdate.rs](src/selfupdate.rs).
 
-[CI](.github/workflows/ci.yml) runs `cargo fmt --check`, clippy and the tests on Windows and macOS
-for every push and pull request.
+[CI](.github/workflows/ci.yml) runs `cargo fmt --check`, clippy and the tests on Windows and macOS.
+Like Release, it only runs when started by hand (Actions tab, **CI**, *Run workflow*), never on a
+push or pull request.
 
 **Linux:** a `linux` job is ready (commented out) in
 [release.yml](.github/workflows/release.yml). Enable it once VST_Craft publishes Linux

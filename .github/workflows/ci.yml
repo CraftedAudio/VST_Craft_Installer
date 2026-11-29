@@ -1,11 +1,10 @@
-# Format, lint and test on every push and pull request, on Windows and macOS.
+# Format, lint and test on Windows and macOS. Started by hand from the Actions tab
+# (CI > Run workflow); it does not run on pushes or pull requests.
 
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
