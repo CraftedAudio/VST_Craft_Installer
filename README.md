@@ -15,6 +15,28 @@ Audio, Folkvang Audio and Audio Crew, built in
        src="assets/screenshots/windows.png" width="600">
 </p>
 
+## Getting started
+
+This is the recommended way to install the VST_Craft plugins: it installs any or all of the
+suites, keeps them up to date, and offers new suites and plugins as they are released.
+
+1. Download the installer for your system from the
+   [latest release](https://github.com/CraftedAudio/VST_Craft_Installer/releases/latest):
+   `VST_Craft-Installer-Windows-x64.zip` or `VST_Craft-Installer-macOS.zip`.
+2. **Windows:** unzip it and run `VST_Craft Installer.exe`, then approve the administrator
+   prompt. The first time, Windows may show **"Windows protected your PC"**: click **More info**,
+   then **Run anyway**. **macOS:** unzip it and open `VST_Craft Installer.app`; the first time,
+   approve it under **System Settings > Privacy & Security > Open Anyway**.
+3. Let it install itself when it offers (Windows: Program Files with a Start menu shortcut;
+   macOS: Applications). That keeps it updating itself in place, and you can delete the download.
+4. Close your DAWs, then click **Install** on the suites you want, or **Install all new**.
+5. Later, open the installer from the Start menu or Applications: it shows **Update all** when
+   new versions are out and lists new suites ready to install. Rescan plugins in your DAW
+   afterwards.
+
+More detail is under [Using it](#using-it). The plugins themselves, their screenshots and user
+guides are in [CraftedAudio/VST_Craft](https://github.com/CraftedAudio/VST_Craft).
+
 ## What it does
 
 - Reads `manifest.json` from the latest VST_Craft release (schema 1, see
