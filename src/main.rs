@@ -20,8 +20,15 @@ fn main() -> anyhow::Result<()> {
         }
         // Prints the status of every suite without opening a window (for testing).
         Some("--list") => return list(),
+        // From the installer's entry in Settings > Apps.
+        #[cfg(windows)]
+        Some("--uninstall") => {
+            uninstall_self();
+            return Ok(());
+        }
         _ => {}
     }
+    vst_craft_installer::setup::on_start();
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
@@ -49,6 +56,42 @@ fn window_icon() -> std::sync::Arc<eframe::egui::IconData> {
         width: icon.width,
         height: icon.height,
     })
+}
+
+/// Asks, then uninstalls the installer itself. Plug-ins stay installed.
+#[cfg(windows)]
+fn uninstall_self() {
+    use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
+
+    let answer = MessageDialog::new()
+        .set_title(format!("Uninstall {APP_NAME}"))
+        .set_description(format!(
+            "Uninstall {APP_NAME} from this PC?\n\nThe plug-ins you installed with it stay \
+             installed. To remove plug-ins too, open {APP_NAME} first and use Remove… on each \
+             suite."
+        ))
+        .set_level(MessageLevel::Info)
+        .set_buttons(MessageButtons::YesNo)
+        .show();
+    if answer != MessageDialogResult::Yes {
+        return;
+    }
+    let result = vst_craft_installer::setup::uninstall();
+    let (level, text) = match &result {
+        Ok(()) => (MessageLevel::Info, format!("{APP_NAME} was uninstalled.")),
+        Err(e) => (
+            MessageLevel::Error,
+            format!("{APP_NAME} could not be fully uninstalled: {e:#}"),
+        ),
+    };
+    MessageDialog::new()
+        .set_title(format!("Uninstall {APP_NAME}"))
+        .set_description(text)
+        .set_level(level)
+        .show();
+    if result.is_ok() {
+        vst_craft_installer::setup::delete_program_after_exit();
+    }
 }
 
 fn list() -> anyhow::Result<()> {

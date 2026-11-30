@@ -188,7 +188,7 @@ fn find_child(dir: &Path, pred: impl Fn(&Path) -> bool) -> Result<PathBuf> {
 
 /// The `.app` bundle the running binary lives in, if any.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn current_app_bundle(exe: &Path) -> Option<PathBuf> {
+pub(crate) fn current_app_bundle(exe: &Path) -> Option<PathBuf> {
     exe.ancestors()
         .find(|p| p.extension().is_some_and(|e| e == "app"))
         .map(Path::to_path_buf)
@@ -199,12 +199,11 @@ fn replace_current(unpacked: &Path) -> Result<Relaunch> {
 
     #[cfg(target_os = "macos")]
     if let Some(bundle) = current_app_bundle(&exe) {
-        if bundle.to_string_lossy().contains("/AppTranslocation/") {
+        if crate::setup::is_translocated(&bundle) {
             bail!(
-                "macOS is running the installer from a temporary read-only copy. Move \
-                 \"VST_Craft Installer\" to Applications, run \
-                 `xattr -dr com.apple.quarantine \"/Applications/VST_Craft Installer.app\"` \
-                 in Terminal, open it again and retry the update."
+                "macOS is running the installer from a temporary read-only copy, which can't \
+                 be updated. Use \"Move to Applications…\" at the top of the window, then \
+                 retry the update."
             );
         }
         let new_bundle = find_child(unpacked, |p| p.extension().is_some_and(|e| e == "app"))?;
