@@ -19,6 +19,7 @@ use vst_craft_installer::manifest::Platform;
 use vst_craft_installer::paths::{FolderKind, InstallDirs, state_dir, suite_data_dirs};
 use vst_craft_installer::selfupdate::{self, Relaunch, Update};
 use vst_craft_installer::settings::Settings;
+use vst_craft_installer::setup::{self, Offer};
 use vst_craft_installer::state::InstalledState;
 
 const DAW_POLL: Duration = Duration::from_secs(3);
@@ -96,6 +97,8 @@ pub struct InstallerApp {
     confirm: Option<(Action, Vec<String>)>,
     /// The "Remove <suite>" dialog, while open.
     remove: Option<RemoveDialog>,
+    /// The offer to install this copy (Windows) or move it to Applications (macOS).
+    setup: Option<SetupDialog>,
     log: Vec<(bool, String)>,
     /// Logo textures by (suite id, dark theme); `None` when the suite has no logo.
     logos: HashMap<(String, bool), Option<egui::TextureHandle>>,
@@ -140,6 +143,12 @@ impl InstallerApp {
             job: None,
             confirm: None,
             remove: None,
+            setup: setup::offer().map(|offer| SetupDialog {
+                offer,
+                open: true,
+                desktop: true,
+                error: None,
+            }),
             log: Vec::new(),
             logos: HashMap::new(),
             vst_craft: logos::decode_vst_craft((HEADER_HEIGHT * 3.0) as u32)
@@ -557,6 +566,33 @@ impl InstallerApp {
     }
 
     fn banners(&mut self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
+        if let Some(dialog) = self.setup.as_ref().filter(|d| !d.open) {
+            banner(ui, Color32::from_rgb(40, 110, 200), |ui| {
+                let (text, button) = match &dialog.offer {
+                    Offer::Install {
+                        installed: None, ..
+                    } => (
+                        format!("{APP_NAME} isn't installed on this PC."),
+                        "Install…",
+                    ),
+                    Offer::Install { .. } => (
+                        format!("This is a downloaded copy of {APP_NAME}."),
+                        "Installed copy…",
+                    ),
+                    Offer::MoveToApplications { .. } => (
+                        format!("{APP_NAME} isn't in Applications."),
+                        "Move to Applications…",
+                    ),
+                };
+                ui.label(text);
+                if ui.button(button).clicked() {
+                    actions.push(UiAction::SetupShow);
+                }
+                if ui.small_button("Dismiss").clicked() {
+                    actions.push(UiAction::SetupDismiss);
+                }
+            });
+        }
         if let Some(update) = &self.self_update {
             banner(ui, Color32::from_rgb(40, 110, 200), |ui| {
                 ui.label(format!("Installer v{} is available.", update.version));
@@ -970,6 +1006,138 @@ impl InstallerApp {
         });
     }
 
+    /// Offers to install this copy on the PC (Windows) or move it to Applications (macOS).
+    fn setup_dialog(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>) {
+        let busy = self.job.is_some();
+        let Some(dialog) = self.setup.as_mut().filter(|d| d.open) else {
+            return;
+        };
+        let modal = egui::Modal::new(egui::Id::unique("setup-offer")).show(ctx, |ui| {
+            ui.set_max_width(460.0);
+            let mut accept = None;
+            let mut open_installed = None;
+            match &dialog.offer {
+                Offer::Install { from, installed } => {
+                    let from = from.display();
+                    match installed {
+                        None => {
+                            ui.heading(format!("Install {APP_NAME} on this PC?"));
+                            ui.label(format!(
+                                "It's running from {from}. Installing puts it in Program Files \
+                                 with a Start menu shortcut, so it's easy to find whenever you \
+                                 want to check for plug-in updates. It keeps itself up to date \
+                                 there."
+                            ));
+                            accept = Some("Install".to_owned());
+                        }
+                        Some(copy) if copy.is_current() => {
+                            ui.heading(format!("{APP_NAME} is already installed"));
+                            let version = copy.version.as_ref().map(|v| format!(" {v}"));
+                            ui.label(format!(
+                                "Version{} is installed on this PC, in Program Files. This is a \
+                                 downloaded copy (v{VERSION}, in {from}); use the installed one \
+                                 from the Start menu instead.",
+                                version.unwrap_or_default()
+                            ));
+                            open_installed = Some(copy.exe.clone());
+                        }
+                        Some(copy) => {
+                            ui.heading(format!("Update the installed {APP_NAME}?"));
+                            let version = match &copy.version {
+                                Some(v) => format!("Version {v} is"),
+                                None => "An older version is".to_owned(),
+                            };
+                            ui.label(format!(
+                                "{version} installed on this PC. Install this one (v{VERSION}, \
+                                 from {from}) in its place?"
+                            ));
+                            accept = Some(format!("Install v{VERSION}"));
+                            open_installed = Some(copy.exe.clone());
+                        }
+                    }
+                    if accept.is_some() {
+                        ui.add_space(4.0);
+                        ui.checkbox(&mut dialog.desktop, "Add a shortcut to the desktop");
+                        ui.label(
+                            RichText::new(
+                                "Afterwards you can delete the downloaded copy. To uninstall the \
+                                 installer later, use Settings > Apps; your plug-ins stay \
+                                 installed.",
+                            )
+                            .weak()
+                            .small(),
+                        );
+                    }
+                }
+                Offer::MoveToApplications { from, translocated } => {
+                    ui.heading(format!("Move {APP_NAME} to Applications?"));
+                    let folder = from.parent().unwrap_or(from).display();
+                    ui.label(format!(
+                        "It's running from {folder}. In Applications it's easy to find in \
+                         Launchpad and Spotlight whenever you want to check for plug-in updates, \
+                         and it can keep itself up to date."
+                    ));
+                    if *translocated {
+                        ui.label(
+                            RichText::new(
+                                "macOS is running it from a temporary read-only copy, so it \
+                                 can't update itself from here. Afterwards you can delete the \
+                                 copy in Downloads.",
+                            )
+                            .weak()
+                            .small(),
+                        );
+                    }
+                    accept = Some("Move to Applications".to_owned());
+                }
+            }
+            if let Some(e) = &dialog.error {
+                ui.label(RichText::new(e).color(Color32::from_rgb(220, 80, 80)));
+            }
+            if busy {
+                ui.label(
+                    RichText::new("Wait for the current download or install to finish first.")
+                        .weak()
+                        .small(),
+                );
+            }
+
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if let Some(label) = accept
+                    && ui.add_enabled(!busy, egui::Button::new(label)).clicked()
+                {
+                    actions.push(UiAction::SetupAccept);
+                }
+                if let Some(exe) = open_installed
+                    && ui
+                        .add_enabled(!busy, egui::Button::new("Open the installed one"))
+                        .clicked()
+                {
+                    actions.push(UiAction::SetupOpenInstalled(exe));
+                }
+                if ui.button("Not now").clicked() {
+                    actions.push(UiAction::SetupLater);
+                }
+            });
+        });
+        if modal.should_close() {
+            actions.push(UiAction::SetupLater);
+        }
+    }
+
+    /// Starts the installed (or moved) copy and quits, or shows why it couldn't.
+    fn relaunch(&mut self, result: anyhow::Result<Relaunch>) {
+        match result.and_then(|relaunch| relaunch.spawn()) {
+            Ok(()) => std::process::exit(0),
+            Err(e) => {
+                if let Some(dialog) = &mut self.setup {
+                    dialog.error = Some(format!("{e:#}"));
+                }
+            }
+        }
+    }
+
     fn remove_dialog(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>) {
         let Some(dialog) = &mut self.remove else {
             return;
@@ -1067,6 +1235,7 @@ impl InstallerApp {
     }
 
     fn modals(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>) {
+        self.setup_dialog(ctx, actions);
         self.remove_dialog(ctx, actions);
         let Some((action, running)) = self.confirm.clone() else {
             return;
@@ -1112,6 +1281,21 @@ enum UiAction {
     CopyPath(FolderKind, PathBuf),
     RemoveConfirmed(Action),
     RemoveCancelled,
+    SetupAccept,
+    SetupOpenInstalled(PathBuf),
+    SetupLater,
+    SetupShow,
+    SetupDismiss,
+}
+
+/// The offer to install this copy (Windows) or move it to Applications (macOS).
+struct SetupDialog {
+    offer: Offer,
+    /// The dialog is showing; otherwise a banner offers to show it again.
+    open: bool,
+    /// Windows: also add a desktop shortcut.
+    desktop: bool,
+    error: Option<String>,
 }
 
 /// What the "Remove <suite>" dialog offers.
@@ -1189,6 +1373,25 @@ impl eframe::App for InstallerApp {
                 UiAction::ClearLog => self.log.clear(),
                 UiAction::PickFolder(kind) => self.pick_folder(kind, frame),
                 UiAction::ResetFolder(kind) => self.reset_folder(kind),
+                UiAction::SetupAccept => {
+                    if let Some(dialog) = &self.setup {
+                        let result = setup::accept(&dialog.offer, dialog.desktop);
+                        self.relaunch(result);
+                    }
+                }
+                UiAction::SetupOpenInstalled(exe) => self.relaunch(Ok(Relaunch::Exe(exe))),
+                UiAction::SetupLater => {
+                    if let Some(dialog) = &mut self.setup {
+                        dialog.open = false;
+                        dialog.error = None;
+                    }
+                }
+                UiAction::SetupShow => {
+                    if let Some(dialog) = &mut self.setup {
+                        dialog.open = true;
+                    }
+                }
+                UiAction::SetupDismiss => self.setup = None,
                 UiAction::CopyPath(kind, path) => {
                     ctx.copy_text(path.display().to_string());
                     self.copied = Some((kind, Instant::now()));

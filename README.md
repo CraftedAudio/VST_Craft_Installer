@@ -52,6 +52,8 @@ Audio, Folkvang Audio and Audio Crew, built in
   user; on Windows the installer finds them as long as that user approves the admin prompt
   (a different admin account would have its own Documents folder).
 - Warns when a DAW is running and asks before installing or removing.
+- Installs itself (Windows: Program Files, Start menu and desktop shortcuts, Settings > Apps;
+  macOS: moves itself to Applications), see [Using it](#using-it).
 - Updates itself from the latest release of this repo.
 
 ## Using it
@@ -59,15 +61,28 @@ Audio, Folkvang Audio and Audio Crew, built in
 **Windows:** unzip `VST_Craft-Installer-Windows-x64.zip` and run `VST_Craft Installer.exe`.
 It asks for administrator rights because the plugin folders are under `Program Files`.
 
-**macOS:** unzip `VST_Craft-Installer-macOS.zip`, move `VST_Craft Installer.app` to
-Applications, then clear the download quarantine once (the app is ad-hoc signed, not notarized):
+The first time, it offers to install itself in `C:\Program Files\Crafted Audio\VST_Craft
+Installer` with a Start menu shortcut and, if wanted, a desktop shortcut (both for all users),
+then restarts from there; the downloaded copy can be deleted afterwards. **Not now** keeps
+running the downloaded copy, with a reminder at the top of the window. The installed copy
+updates itself in place. To uninstall it, use **Settings > Apps** (it removes the program, its
+shortcuts and its entry there; plug-ins stay installed, so use **Remove…** first to remove
+those too). Running a downloaded copy when one is already installed offers to open the installed
+one, or to replace it if the download is newer.
+
+**macOS:** unzip `VST_Craft-Installer-macOS.zip` and open `VST_Craft Installer.app` (it's
+ad-hoc signed, not notarized, so the first time macOS asks for approval under **System Settings >
+Privacy & Security > Open Anyway**). Started from anywhere but Applications, it offers to move
+itself there: it copies the app to `/Applications` (or `~/Applications` when that isn't
+writable), clears the download quarantine and restarts from there. That matters for updates:
+macOS runs an app opened straight from a download from a temporary read-only copy, which
+self-update can't replace.
+
+Alternatively, move it to Applications by hand and clear the quarantine once, before opening it:
 
 ```sh
 xattr -dr com.apple.quarantine "/Applications/VST_Craft Installer.app"
 ```
-
-Running it straight from Downloads without that step makes macOS run a read-only copy, and
-self-update can't replace it.
 
 ## GitHub access
 
@@ -118,6 +133,9 @@ On Windows, debug builds run as the current user so `cargo run` works from a nor
 Installing still needs admin, so start the terminal as administrator to test installs. Release
 builds ask for admin themselves.
 
+Debug builds don't offer to install themselves (Windows) or move to Applications (macOS); set
+`VST_CRAFT_OFFER_SETUP=1` to test that offer.
+
 A universal macOS build (on a Mac):
 
 ```sh
@@ -164,6 +182,7 @@ src/
   paths.rs       standard plugin, guide and state folders per platform
   state.rs       installed.json: installed suites, their files and folders
   settings.rs    settings.json: the folders picked for new installs
+  setup.rs       installing the installer itself (Program Files and shortcuts / Applications)
   daw.rs         running-DAW detection
   selfupdate.rs  installer self-update
   logos.rs       embedded VST_Craft, Crafted Audio and suite logos, cropped and scaled
