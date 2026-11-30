@@ -10,6 +10,11 @@ Audio, Folkvang Audio and Audio Crew, built in
 [CraftedAudio/VST_Craft](https://github.com/CraftedAudio/VST_Craft). Written in Rust with
 [egui](https://github.com/emilk/egui); runs on Windows and macOS, with Linux prepared.
 
+<p align="center">
+  <img alt="VST_Craft Installer on Windows: two suites up to date, four new ones ready to install"
+       src="assets/screenshots/windows.png" width="600">
+</p>
+
 ## What it does
 
 - Reads `manifest.json` from the latest VST_Craft release (schema 1, see
@@ -194,6 +199,7 @@ src/
   config.rs      repos, token, names
 assets/logos/    <suite id>-dark.png / -light.png, from VST_Craft's Manuals/Images
 assets/brand/    VST_Craft and Crafted Audio logos, the app icon, the repo social preview
+assets/screenshots/ the README screenshot
 examples/        make_brand_images.rs: regenerates the app icon and the README banner
 build.rs         Windows manifest (admin rights for release builds), icon and version info
 packaging/macos/ Info.plist for the .app bundle
