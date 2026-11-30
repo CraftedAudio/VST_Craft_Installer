@@ -61,6 +61,11 @@ Audio, Folkvang Audio and Audio Crew, built in
 **Windows:** unzip `VST_Craft-Installer-Windows-x64.zip` and run `VST_Craft Installer.exe`.
 It asks for administrator rights because the plugin folders are under `Program Files`.
 
+The installer isn't code-signed (it's a free, open-source project), so the first time Windows
+may show **"Windows protected your PC"** with only a **Don't run** button. Click **More info**,
+check that the app is `VST_Craft Installer.exe`, then click **Run anyway**. This only happens
+for the downloaded copy; once it's installed, it starts and updates itself without the warning.
+
 The first time, it offers to install itself in `C:\Program Files\Crafted Audio\VST_Craft
 Installer` with a Start menu shortcut and, if wanted, a desktop shortcut (both for all users),
 then restarts from there; the downloaded copy can be deleted afterwards. **Not now** keeps
