@@ -8,7 +8,7 @@ The desktop installer and updater for **VST_Craft**, the plug-in suites from
 [Crafted Audio](#crafted-audio): FantasticPlugins, Breakers Audio, Nucleon Audio, Aldebaran
 Audio, Folkvang Audio and Audio Crew, built in
 [CraftedAudio/VST_Craft](https://github.com/CraftedAudio/VST_Craft). Written in Rust with
-[egui](https://github.com/emilk/egui); runs on Windows and macOS, with Linux prepared.
+[egui](https://github.com/emilk/egui); runs on Windows, macOS and Linux.
 
 <p align="center">
   <img alt="VST_Craft Installer on Windows: two suites up to date, four new ones ready to install"
@@ -165,6 +165,9 @@ On Windows, debug builds run as the current user so `cargo run` works from a nor
 Installing still needs admin, so start the terminal as administrator to test installs. Release
 builds ask for admin themselves.
 
+On Linux, building needs a C toolchain; the window loads X11/Wayland, OpenGL and xkbcommon at
+run time (`libxkbcommon-dev libgl1-mesa-dev libx11-dev libwayland-dev` on Debian/Ubuntu).
+
 Debug builds don't offer to install themselves (Windows) or move to Applications (macOS); set
 `VST_CRAFT_OFFER_SETUP=1` to test that offer.
 
@@ -184,22 +187,23 @@ The release workflow shows how to combine them with `lipo` and wrap them in the 
    commit and push.
 2. Actions tab, **Release**, *Run workflow*, with the same version (e.g. `v0.2.0`). The run stops
    at once if the two don't match.
-3. It builds Windows and macOS (universal, ad-hoc signed) and attaches
-   `VST_Craft-Installer-Windows-x64.zip`, `VST_Craft-Installer-macOS.zip` and
-   `SHA256SUMS.txt` to a draft release. Check it on the Releases page, then publish it.
+3. It builds Windows, macOS (universal, ad-hoc signed) and Linux (x86_64) and attaches
+   `VST_Craft-Installer-Windows-x64.zip`, `VST_Craft-Installer-macOS.zip`,
+   `VST_Craft-Installer-Linux-x64.zip` and `SHA256SUMS.txt` to a draft release. Check it on the Releases page, then publish it.
 
 Installed copies find the update once the release is published (drafts and pre-releases are
 ignored). Self-update checks the download against GitHub's asset digest, or `SHA256SUMS.txt`, and
 refuses to update without one. Keep the asset names in step with `asset_name()` in
 [src/selfupdate.rs](src/selfupdate.rs).
 
-[CI](.github/workflows/ci.yml) runs `cargo fmt --check`, clippy and the tests on Windows and macOS.
+[CI](.github/workflows/ci.yml) runs `cargo fmt --check`, clippy and the tests on Windows, macOS and Linux.
 Like Release, it only runs when started by hand (Actions tab, **CI**, *Run workflow*), never on a
 push or pull request.
 
-**Linux:** a `linux` job is ready (commented out) in
-[release.yml](.github/workflows/release.yml). Enable it once VST_Craft publishes Linux
-downloads in its manifest.
+**Linux:** the installer is a single binary (no setup step: run it from wherever it was
+unzipped; self-update replaces it in place). Suites install only where VST_Craft's
+manifest has a `linux` download; until it publishes Linux builds they show as "Not available
+for Linux".
 
 ## Layout
 

@@ -336,9 +336,18 @@ mod tests {
         assert_eq!(target_dirs(Some(&inst), &new), new);
     }
 
+    /// Folkvang from the v0.1.0 manifest, with its plugins also listed for the platform running
+    /// the tests (v0.1.0 has no Linux builds, and removal looks for this platform's plugins).
     fn folkvang() -> Suite {
         let m = Manifest::parse(include_str!("../tests/fixtures/manifest.json")).unwrap();
-        m.suites.into_iter().find(|s| s.id == "folkvang").unwrap()
+        let mut suite = m.suites.into_iter().find(|s| s.id == "folkvang").unwrap();
+        let key = Platform::current().key().to_owned();
+        for plugin in &mut suite.plugins {
+            if !plugin.platforms.contains(&key) {
+                plugin.platforms.push(key.clone());
+            }
+        }
+        suite
     }
 
     // remove_data stays false here: it deletes from the real Documents folder.
