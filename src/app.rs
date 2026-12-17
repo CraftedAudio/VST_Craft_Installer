@@ -970,6 +970,24 @@ impl InstallerApp {
                     } else {
                         text.weak()
                     });
+                    // Pro Tools loads only AAX, so point its users to a free VST3 host plugin.
+                    ui.add_space(2.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        ui.label(
+                            RichText::new(
+                                "Pro Tools loads only AAX plug-ins. To use these plug-ins there, \
+                                 load their VST3 versions inside a free host plug-in such as ",
+                            )
+                            .small()
+                            .weak(),
+                        );
+                        ui.hyperlink_to(
+                            RichText::new("Plugin Buddy").small(),
+                            "https://www.modalics.com/products/plugin-buddy-free",
+                        );
+                        ui.label(RichText::new(" (AAX, Windows and macOS).").small().weak());
+                    });
                 });
         }
         if let Some(e) = &self.self_update_error {
