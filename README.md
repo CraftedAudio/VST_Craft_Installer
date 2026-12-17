@@ -37,6 +37,21 @@ suites, keeps them up to date, and offers new suites and plugins as they are rel
 More detail is under [Using it](#using-it). The plugins themselves, their screenshots and user
 guides are in [CraftedAudio/VST_Craft](https://github.com/CraftedAudio/VST_Craft).
 
+### Pro Tools
+
+Pro Tools loads only AAX plugins, and the VST_Craft plugins come as VST3 and CLAP only. To use
+them in Pro Tools, load the VST3 versions inside a host plugin.
+[Plugin Buddy](https://www.modalics.com/products/plugin-buddy-free) from Modalics is free (a
+free account is needed to download it), runs as an AAX plugin on Windows and macOS, and hosts
+chains of VST3 effects and instruments:
+
+1. Install the suites with this installer, then install Plugin Buddy.
+2. In Pro Tools, insert **Plugin Buddy** on a track.
+3. In Plugin Buddy, scan for plugins and load the one you want.
+
+This route isn't tested by us. Report problems in
+[VST_Craft Issues](https://github.com/CraftedAudio/VST_Craft/issues).
+
 ## What it does
 
 - Reads `manifest.json` from the latest VST_Craft release (schema 1, see
