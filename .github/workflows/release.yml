@@ -41,7 +41,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Version format, and the same version in Cargo.toml
         env:
           VERSION: ${{ inputs.version }}
@@ -61,7 +61,7 @@ jobs:
     needs: check
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
       - name: Tests
         run: cargo test --locked
@@ -73,7 +73,7 @@ jobs:
           New-Item -ItemType Directory -Force dist, stage | Out-Null
           Copy-Item target/release/vst-craft-installer.exe "stage/VST_Craft Installer.exe"
           Compress-Archive -Path "stage/VST_Craft Installer.exe" -DestinationPath dist/VST_Craft-Installer-Windows-x64.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: windows
           path: dist/*.zip
@@ -86,7 +86,7 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "10.15"
       VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Rust targets (both macOS architectures)
         run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
@@ -122,7 +122,7 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           # ditto keeps the bundle's modes and signature intact
           ditto -c -k --sequesterRsrc --keepParent "$app" dist/VST_Craft-Installer-macOS.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: macos
           path: dist/*.zip
@@ -133,7 +133,7 @@ jobs:
     needs: check
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: System libraries for the window
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libwayland-dev
       - uses: Swatinem/rust-cache@v2
@@ -143,7 +143,7 @@ jobs:
         run: |
           mkdir -p dist
           (cd target/release && zip -X ../../dist/VST_Craft-Installer-Linux-x64.zip vst-craft-installer)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: linux
           path: dist/*.zip
@@ -157,7 +157,7 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: in
       - name: Checksums
@@ -166,7 +166,7 @@ jobs:
           mkdir -p dist
           find in -name '*.zip' -exec cp {} dist/ \;
           (cd dist && sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: installer-${{ inputs.version }}
           path: dist/*
