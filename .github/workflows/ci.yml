@@ -1,4 +1,4 @@
-# Format, lint and test on Windows and macOS. Started by hand from the Actions tab
+# Format, lint and test on Windows, macOS and Linux. Started by hand from the Actions tab
 # (CI > Run workflow); it does not run on pushes or pull requests.
 
 name: CI
@@ -17,10 +17,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: System libraries for the window (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libwayland-dev
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings

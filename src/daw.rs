@@ -40,6 +40,12 @@ const DAWS: &[(Rule, &str)] = &[
     (Rule::Exact("audacity"), "Audacity"),
     (Rule::Prefix("mainstage"), "MainStage"),
     (Rule::Prefix("gig performer"), "Gig Performer"),
+    // Linux hosts
+    (Rule::Prefix("mixbus"), "Mixbus"),
+    (Rule::Exact("lmms"), "LMMS"),
+    (Rule::Exact("qtractor"), "Qtractor"),
+    (Rule::Exact("zrythm"), "Zrythm"),
+    (Rule::Prefix("carla"), "Carla"),
 ];
 
 fn normalise(name: &str) -> String {
@@ -97,6 +103,9 @@ mod tests {
         assert_eq!(match_daw("Cubase14.exe"), Some("Cubase"));
         assert_eq!(match_daw("Logic Pro X"), Some("Logic Pro"));
         assert_eq!(match_daw("Studio One.exe"), Some("Studio One"));
+        assert_eq!(match_daw("bitwig-studio"), Some("Bitwig Studio"));
+        assert_eq!(match_daw("ardour8"), Some("Ardour"));
+        assert_eq!(match_daw("qtractor"), Some("Qtractor"));
         assert_eq!(match_daw("explorer.exe"), None);
         assert_eq!(match_daw("flash"), None);
     }

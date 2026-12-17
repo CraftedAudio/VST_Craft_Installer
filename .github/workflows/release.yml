@@ -4,6 +4,7 @@
 #   VST_Craft-Installer-Windows-x64.zip   VST_Craft Installer.exe (asks for admin rights)
 #   VST_Craft-Installer-macOS.zip         VST_Craft Installer.app (universal: Intel +
 #                                             Apple Silicon, ad-hoc signed, not notarized)
+#   VST_Craft-Installer-Linux-x64.zip     vst-craft-installer (x86_64, glibc 2.35+)
 #   SHA256SUMS.txt                            checksums the installer's self-update checks
 #
 # The asset names must match `selfupdate::asset_name()` in src/selfupdate.rs: the installer finds
@@ -127,31 +128,29 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
 
-  # Linux, for later. Also add a Linux download to VST_Craft's manifest first; the installer
-  # already uses ~/.vst3 and ~/.clap and looks for this asset name.
-  #
-  # linux:
-  #   needs: check
-  #   runs-on: ubuntu-22.04
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - name: System libraries for the window
-  #       run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libwayland-dev
-  #     - uses: Swatinem/rust-cache@v2
-  #     - run: cargo test --locked
-  #     - run: cargo build --release --locked
-  #     - name: Pack
-  #       run: |
-  #         mkdir -p dist
-  #         (cd target/release && zip -X ../../dist/VST_Craft-Installer-Linux-x64.zip vst-craft-installer)
-  #     - uses: actions/upload-artifact@v4
-  #       with:
-  #         name: linux
-  #         path: dist/*.zip
-  #         if-no-files-found: error
+
+  linux:
+    needs: check
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries for the window
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libwayland-dev
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Pack
+        run: |
+          mkdir -p dist
+          (cd target/release && zip -X ../../dist/VST_Craft-Installer-Linux-x64.zip vst-craft-installer)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*.zip
+          if-no-files-found: error
 
   package:
-    needs: [windows, macos] # add linux here when it is enabled
+    needs: [windows, macos, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
