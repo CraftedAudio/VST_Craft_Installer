@@ -638,22 +638,17 @@ impl InstallerApp {
                     ui.spinner();
                 }
                 let dark = ui.visuals().dark_mode;
-                // Right-to-left layout: the moon is added first, so the sun ends up to its left.
+                let (icon, next, tip) = if dark {
+                    ("☀️", ThemeMode::Light, "Switch to light theme")
+                } else {
+                    ("🌙", ThemeMode::Dark, "Switch to dark theme")
+                };
                 if ui
-                    .add(egui::Button::new("🌙").selected(dark))
-                    .on_hover_text("Dark theme")
+                    .add(egui::Button::new(icon).min_size(egui::vec2(34.0, 26.0)))
+                    .on_hover_text(tip)
                     .clicked()
-                    && !dark
                 {
-                    actions.push(UiAction::SetTheme(ThemeMode::Dark));
-                }
-                if ui
-                    .add(egui::Button::new("☀️").selected(!dark))
-                    .on_hover_text("Light theme")
-                    .clicked()
-                    && dark
-                {
-                    actions.push(UiAction::SetTheme(ThemeMode::Light));
+                    actions.push(UiAction::SetTheme(next));
                 }
             });
         });
