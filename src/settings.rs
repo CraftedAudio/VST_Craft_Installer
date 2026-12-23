@@ -9,12 +9,23 @@ use crate::paths::InstallDirs;
 
 const FILE_NAME: &str = "settings.json";
 
+/// The theme the user last picked with the Light/Dark button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeMode {
+    Light,
+    Dark,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Settings {
     /// Folders for new installs, when the user picked their own. `None` uses the standard
     /// folders. Suites already installed keep updating in the folders they were installed to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folders: Option<InstallDirs>,
+    /// `None` follows the operating system; otherwise the user explicitly picked Light or Dark.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<ThemeMode>,
 }
 
 impl Settings {
@@ -68,10 +79,17 @@ mod tests {
         };
         Settings {
             folders: Some(custom.clone()),
+            theme: Some(ThemeMode::Dark),
         }
         .save_to(dir.path())
         .unwrap();
         let loaded = Settings::load_from(dir.path()).unwrap();
         assert_eq!(loaded.install_dirs(&standard), custom);
+        assert_eq!(loaded.theme, Some(ThemeMode::Dark));
+
+        // Older files contain only `folders` and still load.
+        let old = serde_json::json!({ "folders": custom });
+        let loaded: Settings = serde_json::from_value(old).unwrap();
+        assert_eq!(loaded.theme, None);
     }
 }

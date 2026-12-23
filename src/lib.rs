@@ -8,6 +8,7 @@ pub mod install;
 pub mod logos;
 pub mod manifest;
 pub mod paths;
+pub mod scan;
 pub mod selfupdate;
 pub mod settings;
 pub mod setup;

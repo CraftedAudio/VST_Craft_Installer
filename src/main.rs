@@ -3,11 +3,12 @@
 
 mod app;
 
-use vst_craft_installer::catalog::{Catalog, suite_status};
+use vst_craft_installer::catalog::{Catalog, suite_status_with_found};
 use vst_craft_installer::config::{APP_NAME, Config, VERSION};
 use vst_craft_installer::github::Client;
 use vst_craft_installer::manifest::Platform;
 use vst_craft_installer::paths::{InstallDirs, state_dir};
+use vst_craft_installer::scan;
 use vst_craft_installer::settings::Settings;
 use vst_craft_installer::state::InstalledState;
 
@@ -99,19 +100,22 @@ fn list() -> anyhow::Result<()> {
     let client = Client::new(config.token.clone());
     let catalog = Catalog::load(&client, &config)?;
     let state_dir = state_dir()?;
-    let dirs = Settings::load_from(&state_dir)?.install_dirs(&InstallDirs::standard()?);
+    let standard = InstallDirs::standard()?;
+    let configured = Settings::load_from(&state_dir)?.install_dirs(&standard);
     let state = InstalledState::load_from(&state_dir)?;
+    let search = scan::search_dirs(&standard, &configured, &state);
+    let found = scan::scan(&catalog.manifest.suites, Platform::current(), &search);
     println!(
         "Latest release: {} ({})",
         catalog.manifest.tag, catalog.manifest.date
     );
     for suite in &catalog.manifest.suites {
-        let status = suite_status(
+        let status = suite_status_with_found(
             suite,
             &catalog.manifest.version,
             state.suites.get(&suite.id),
             Platform::current(),
-            &dirs,
+            found.for_suite(&suite.id),
         );
         println!("  {:<20} {}", suite.name, status.label());
     }

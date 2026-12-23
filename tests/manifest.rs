@@ -1,8 +1,9 @@
 //! Checks against the real `manifest.json` from the VST_Craft v0.1.0 release.
 
-use vst_craft_installer::catalog::{SuiteStatus, suite_status};
+use vst_craft_installer::catalog::{SuiteStatus, suite_status, suite_status_with_found};
 use vst_craft_installer::manifest::{Manifest, Platform};
 use vst_craft_installer::paths::InstallDirs;
+use vst_craft_installer::scan;
 use vst_craft_installer::state::InstalledSuite;
 
 fn fixture() -> Manifest {
@@ -104,5 +105,25 @@ fn statuses() {
         SuiteStatus::Missing {
             installed: "0.1.0".into()
         }
+    );
+
+    // A stale record plus a copy found by the scanner is treated as installed (version unknown),
+    // so it can be uninstalled instead of being left as an unusable "files missing" entry.
+    std::fs::create_dir_all(dirs.vst3.join("Elsewhere").join("EraVerb.vst3")).unwrap();
+    let found = scan::scan(
+        std::slice::from_ref(folkvang),
+        platform,
+        std::slice::from_ref(&dirs),
+    );
+    let found = found.for_suite(&folkvang.id);
+    let status = suite_status_with_found(folkvang, &m.version, Some(&inst), platform, found);
+    assert_eq!(status, SuiteStatus::FoundOnDisk);
+    assert!(status.can_uninstall());
+    assert!(!SuiteStatus::NotInstalled.can_uninstall());
+    assert!(
+        !SuiteStatus::Missing {
+            installed: "0.1.0".into()
+        }
+        .can_uninstall()
     );
 }

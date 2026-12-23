@@ -11,7 +11,7 @@ Audio, Folkvang Audio and Audio Crew, built in
 [egui](https://github.com/emilk/egui); runs on Windows, macOS and Linux.
 
 <p align="center">
-  <img alt="VST_Craft Installer on Windows: two suites up to date, four new ones ready to install"
+  <img alt="VST_Craft Installer on Windows in dark mode: six new suites, with disabled Uninstall buttons and primary Install buttons"
        src="assets/screenshots/windows.png" width="600">
 </p>
 
@@ -58,6 +58,10 @@ This route isn't tested by us. Report problems in
   [tests/fixtures/manifest.json](tests/fixtures/manifest.json)).
 - Lists every suite with its brand logo (matching the light or dark theme) and its status: up to date, update available, new, installed outside the
   installer, or files missing. "Update all" and "Install all new" handle several at once.
+- Uses the bundled [Inter](https://rsms.me/inter/) UI typeface (SIL OFL 1.1) instead of egui's
+  default font. A **Dark mode** / **Light mode** button beside **Check for updates** switches the
+  whole window and remembers the choice in `settings.json`; with no saved choice it follows the
+  operating system.
 - Downloads the suite zip for this platform and checks its size and SHA-256 against the manifest
   before anything is installed.
 - Installs VST3 and CLAP plugins to the standard folders (or folders the user picks, see below)
@@ -73,26 +77,34 @@ This route isn't tested by us. Report problems in
   `VST3/Breakers Audio/Vintage Series/V-Tape 37.vst3` or `CLAP/Folkvang Audio/EraVerb.clap`.
   Copies of the same plugins sitting directly in the VST3 / CLAP folder (where the VST_Craft
   README said to copy them by hand) are removed when a suite is installed, so hosts don't list
-  them twice. Suite and series folders left empty by an update or "Remove" are deleted.
+  them twice. Suite and series folders left empty by an update or **Uninstall** are deleted.
+- Finds installed copies for status and uninstalling with a bounded, case-insensitive scan of the
+  chosen, standard, system-wide, remembered and `VST3_PATH` / `CLAP_PATH` folders. It searches
+  nested vendor and series folders, treats a `.vst3` bundle as a single match (without searching
+  inside it), and doesn't follow symlinks. Results are cached and refreshed when the catalog
+  loads, folders change, an operation finishes, or the window regains focus. This is not a
+  whole-disk search.
 - Lets the user pick other folders (or make new ones) under **Install folders** at the bottom
   of the window; **Use default** goes back to the standard folder. **Copy path** copies a
   folder's path for pasting into a DAW's plug-in folder settings (needed for custom folders,
   since most DAWs only scan the standard ones on their own). The choice is saved in
   `settings.json` and used for new installs. Each installed suite remembers the folders it went
-  into, so updates, reinstalls, "Remove" and "User guides" use those folders without asking
+  into, so updates, reinstalls, **Uninstall** and **User guides** use those folders without asking
   again, even if the folders for new installs change later. To move a suite, remove it and
   install it again.
 - Keeps track of what it installed, and where, in `installed.json` (Windows:
   `C:\ProgramData\Crafted Audio\VST_Craft Installer`; macOS: `~/Library/Application
   Support/Crafted Audio/VST_Craft Installer`). Updates remove plugins that were dropped from a
   suite.
-- **Remove…** uninstalls a suite: the plugins and user guides it installed, or plugins of that
-  suite copied in by hand. A checkbox also deletes the user's own files the suite's plugins
+- **Uninstall** is shown on every suite card but is disabled when that suite isn't installed
+  (nothing recorded and nothing found on disk). It removes the plugins and user guides the
+  installer placed, plus matching copies found by the scanner, including ones copied by hand.
+  A checkbox also deletes the user's own files the suite's plugins
   saved (presets, settings, drum kits, grooves, recorded audio), in `Documents/<Suite>` and
   `<temp>/<Suite>`; it's off by default, so removing to move to another folder keeps them. When
-  only those files are left, Remove offers to delete them. The files belong to the signed-in
-  user; on Windows the installer finds them as long as that user approves the admin prompt
-  (a different admin account would have its own Documents folder).
+  only those files are left, a separate **Saved files…** action offers to delete them. The files
+  belong to the signed-in user; on Windows the installer finds them as long as that user approves
+  the admin prompt (a different admin account would have its own Documents folder).
 - Warns when a DAW is running and asks before installing or removing.
 - Installs itself (Windows: Program Files, Start menu and desktop shortcuts, Settings > Apps;
   macOS: moves itself to Applications), see [Using it](#using-it).
@@ -113,7 +125,7 @@ Installer` with a Start menu shortcut and, if wanted, a desktop shortcut (both f
 then restarts from there; the downloaded copy can be deleted afterwards. **Not now** keeps
 running the downloaded copy, with a reminder at the top of the window. The installed copy
 updates itself in place. To uninstall it, use **Settings > Apps** (it removes the program, its
-shortcuts and its entry there; plug-ins stay installed, so use **Remove…** first to remove
+  shortcuts and its entry there; plug-ins stay installed, so use **Uninstall** first to remove
 those too). Running a downloaded copy when one is already installed offers to open the installed
 one, or to replace it if the download is newer.
 
@@ -231,15 +243,17 @@ src/
   github.rs      GitHub API: latest release, streaming downloads with SHA-256 checks
   install.rs     zip layout -> install paths, staging and swapping files into place
   paths.rs       standard plugin, guide and state folders per platform
+  scan.rs        bounded VST3 / CLAP folder crawler and search-root assembly
   state.rs       installed.json: installed suites, their files and folders
-  settings.rs    settings.json: the folders picked for new installs
+  settings.rs    settings.json: the folders picked for new installs and the theme
   setup.rs       installing the installer itself (Program Files and shortcuts / Applications)
   daw.rs         running-DAW detection
   selfupdate.rs  installer self-update
   logos.rs       embedded VST_Craft, Crafted Audio and suite logos, cropped and scaled
   config.rs      repos, token, names
-assets/logos/    <suite id>-dark.png / -light.png, from VST_Craft's Manuals/Images
-assets/brand/    VST_Craft and Crafted Audio logos, the app icon, the repo social preview
+  assets/logos/    <suite id>-dark.png / -light.png, from VST_Craft's Manuals/Images
+  assets/brand/    VST_Craft and Crafted Audio logos, the app icon, the repo social preview
+  assets/fonts/    Inter variable UI font and its SIL OFL 1.1 license
 assets/screenshots/ the README screenshot
 examples/        make_brand_images.rs: regenerates the app icon and the README banner
 build.rs         Windows manifest (admin rights for release builds), icon and version info

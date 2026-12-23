@@ -123,6 +123,83 @@ impl InstallDirs {
     }
 }
 
+/// The folders new installs go to, followed by the other system-wide locations hosts commonly
+/// scan. Detection uses all of them; new installs still go to `standard` (or the user's choice).
+///
+/// The extras are deliberately only well-known VST3/CLAP roots. This is not a whole-disk search.
+pub fn platform_search_dirs(standard: &InstallDirs) -> Vec<InstallDirs> {
+    let mut sets = vec![standard.clone()];
+    let mut add = |vst3: PathBuf, clap: PathBuf| {
+        if !sets
+            .iter()
+            .any(|dirs| dirs.vst3 == vst3 && dirs.clap == clap)
+        {
+            sets.push(InstallDirs {
+                vst3,
+                clap,
+                guides: standard.guides.clone(),
+            });
+        }
+    };
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let common = PathBuf::from(local).join("Programs").join("Common");
+            add(common.join("VST3"), common.join("CLAP"));
+        }
+        let common = std::env::var_os("CommonProgramFiles(x86)")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)\Common Files"));
+        add(common.join("VST3"), common.join("CLAP"));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let plugins = PathBuf::from("/Library/Audio/Plug-Ins");
+        add(plugins.join("VST3"), plugins.join("CLAP"));
+        add(
+            PathBuf::from("/Network/Library/Audio/Plug-Ins/VST3"),
+            standard.clap.clone(),
+        );
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        add(PathBuf::from("/usr/lib64/vst3"), standard.clap.clone());
+        add(
+            PathBuf::from("/usr/lib/vst3"),
+            PathBuf::from("/usr/lib/clap"),
+        );
+        add(
+            PathBuf::from("/usr/local/lib64/vst3"),
+            standard.clap.clone(),
+        );
+        add(
+            PathBuf::from("/usr/local/lib/vst3"),
+            PathBuf::from("/usr/local/lib/clap"),
+        );
+    }
+
+    // Hosts are expected to honour CLAP_PATH, and many VST3 hosts also support VST3_PATH.
+    // Entries are separated with the platform's normal path-list separator (`;` on Windows).
+    let env_paths = |name: &str| -> Vec<PathBuf> {
+        std::env::var_os(name)
+            .map(|value| {
+                std::env::split_paths(&value)
+                    .filter(|path| !path.as_os_str().is_empty())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    for path in env_paths("VST3_PATH") {
+        add(path, standard.clap.clone());
+    }
+    for path in env_paths("CLAP_PATH") {
+        add(standard.vst3.clone(), path);
+    }
+
+    sets
+}
+
 /// Folders where a suite's plugins keep the user's own files, for the suite named `suite_name`.
 ///
 /// VST_Craft's plugins store presets, settings, drum kits, grooves and recorded audio (e.g.
