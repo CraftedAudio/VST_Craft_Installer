@@ -3087,6 +3087,7 @@ dependencies = [
  "anyhow",
  "dirs",
  "eframe",
+ "egui",
  "embed-manifest",
  "image",
  "open",

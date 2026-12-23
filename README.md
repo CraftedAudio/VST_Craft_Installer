@@ -11,8 +11,12 @@ Audio, Folkvang Audio and Audio Crew, built in
 [egui](https://github.com/emilk/egui); runs on Windows, macOS and Linux.
 
 <p align="center">
-  <img alt="VST_Craft Installer on Windows in dark mode: six new suites, with disabled Uninstall buttons and primary Install buttons"
-       src="assets/screenshots/windows.png" width="600">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/windows.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/screenshots/windows-light.png">
+    <img alt="VST_Craft Installer on Windows: six new suites, disabled Uninstall buttons, primary Install buttons, and a compact sun/moon theme control"
+         src="assets/screenshots/windows.png" width="600">
+  </picture>
 </p>
 
 ## Getting started
@@ -59,9 +63,9 @@ This route isn't tested by us. Report problems in
 - Lists every suite with its brand logo (matching the light or dark theme) and its status: up to date, update available, new, installed outside the
   installer, or files missing. "Update all" and "Install all new" handle several at once.
 - Uses the bundled [Inter](https://rsms.me/inter/) UI typeface (SIL OFL 1.1) instead of egui's
-  default font. A **Dark mode** / **Light mode** button beside **Check for updates** switches the
-  whole window and remembers the choice in `settings.json`; with no saved choice it follows the
-  operating system.
+  default font. A compact sun (☀️) / moon (🌙) theme control beside **Check for updates** switches
+  the whole window and remembers the choice in `settings.json`; with no saved choice it follows
+  the operating system.
 - Downloads the suite zip for this platform and checks its size and SHA-256 against the manifest
   before anything is installed.
 - Installs VST3 and CLAP plugins to the standard folders (or folders the user picks, see below)

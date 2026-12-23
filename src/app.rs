@@ -638,19 +638,22 @@ impl InstallerApp {
                     ui.spinner();
                 }
                 let dark = ui.visuals().dark_mode;
-                let mode = if dark {
-                    ThemeMode::Light
-                } else {
-                    ThemeMode::Dark
-                };
-                let label = if dark { "Light mode" } else { "Dark mode" };
-                let tip = if dark {
-                    "Switch to the light theme"
-                } else {
-                    "Switch to the dark theme"
-                };
-                if ui.button(label).on_hover_text(tip).clicked() {
-                    actions.push(UiAction::SetTheme(mode));
+                // Right-to-left layout: the moon is added first, so the sun ends up to its left.
+                if ui
+                    .add(egui::Button::new("🌙").selected(dark))
+                    .on_hover_text("Dark theme")
+                    .clicked()
+                    && !dark
+                {
+                    actions.push(UiAction::SetTheme(ThemeMode::Dark));
+                }
+                if ui
+                    .add(egui::Button::new("☀️").selected(!dark))
+                    .on_hover_text("Light theme")
+                    .clicked()
+                    && dark
+                {
+                    actions.push(UiAction::SetTheme(ThemeMode::Light));
                 }
             });
         });
@@ -798,6 +801,8 @@ impl InstallerApp {
                         continue;
                     };
                     card_frame(ui).show(ui, |ui| {
+                        // Suite entries use one half-point less than the rest of the window.
+                        shrink_suite_entry_fonts(ui);
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
                             let logo = self.logos.get(&(suite.id.clone(), ui.visuals().dark_mode));
@@ -812,7 +817,7 @@ impl InstallerApp {
                                     .on_hover_text(&suite.name);
                                 }
                                 None => {
-                                    ui.label(RichText::new(&suite.name).strong().size(16.0));
+                                    ui.label(RichText::new(&suite.name).strong().size(15.5));
                                 }
                             }
                             let status_response = ui.label(
@@ -1073,22 +1078,19 @@ impl InstallerApp {
                     let custom_plugins = [FolderKind::Vst3, FolderKind::Clap]
                         .iter()
                         .any(|&k| dirs.get(k) != standard.get(k));
-                    let note = if custom_plugins {
-                        "You're using your own plug-in folder. Your DAW won't find these plug-ins \
-                         until you add the folder to its plug-in locations (usually under \
-                         Preferences or Plug-in Manager), using \"Copy path\" above, then rescan."
-                    } else {
-                        "Most DAWs find plug-ins in the standard folders on their own. If you \
-                         change a folder, add the new one to your DAW's plug-in locations \
-                         (usually under Preferences or Plug-in Manager) and rescan."
-                    };
-                    ui.add_space(2.0);
-                    let text = RichText::new(note).small();
-                    ui.label(if custom_plugins {
-                        text.color(ui.visuals().warn_fg_color)
-                    } else {
-                        text.weak()
-                    });
+                    if custom_plugins {
+                        ui.add_space(2.0);
+                        ui.label(
+                            RichText::new(
+                                "You're using your own plug-in folder. Your DAW won't find these \
+                                 plug-ins until you add the folder to its plug-in locations \
+                                 (usually under Preferences or Plug-in Manager), using \"Copy path\" \
+                                 above, then rescan.",
+                            )
+                            .small()
+                            .color(ui.visuals().warn_fg_color),
+                        );
+                    }
                     // Pro Tools loads only AAX, so point its users to a free VST3 host plugin.
                     ui.add_space(2.0);
                     ui.horizontal_wrapped(|ui| {
@@ -1658,6 +1660,20 @@ fn configure_ui(ctx: &egui::Context) {
             visuals.selection.stroke = egui::Stroke::new(1.0, Color32::WHITE);
         }
     });
+}
+
+/// Makes text inside a suite card half a point smaller than the window's base styles.
+fn shrink_suite_entry_fonts(ui: &mut egui::Ui) {
+    let text_styles = &mut ui.style_mut().text_styles;
+    for text_style in [
+        egui::TextStyle::Body,
+        egui::TextStyle::Button,
+        egui::TextStyle::Small,
+    ] {
+        if let Some(font) = text_styles.get_mut(&text_style) {
+            font.size = (font.size - 0.5).max(1.0);
+        }
+    }
 }
 
 fn card_frame(ui: &egui::Ui) -> egui::Frame {
