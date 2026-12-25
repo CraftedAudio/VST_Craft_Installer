@@ -15,11 +15,16 @@ released changes are listed in [CHANGELOG](CHANGELOG.md).
 - Installer self-updates come from the latest `CraftedAudio/VST_Craft_Installer` release.
 - The UI and file writes never wait on the network: downloads, checks, scans and updates run on
   worker threads.
+- The visual interface is the product crate `vn-installer-ui` from `vecnode/vn-core`, pinned
+  to tag `v0.8.0`. This repository keeps the domain, policy, workers and a small view/intent
+  adapter; it does not carry the rack layout or theme source.
 
 ## Runtime and data flow
 
 `src/main.rs` handles `--version`, `--list` and (on Windows) `--uninstall`, then opens the single
-eframe window. `InstallerApp` in `src/app.rs` owns the state; `src/app/rack_ui.rs` draws it.
+eframe window. `InstallerApp` in `src/app.rs` owns the state. `src/app/view.rs` resolves that
+state into `InstallerView`; `vn-installer-ui` draws it and returns `Intent` values, which
+`src/app/intents.rs` applies after drawing.
 
 1. **Load.** `InstallerApp::refresh` spawns two workers: `Catalog::load` fetches the latest
    VST_Craft manifest, and `selfupdate::check` asks GitHub for a newer installer. Results arrive
@@ -29,14 +34,18 @@ eframe window. `InstallerApp` in `src/app.rs` owns the state; `src/app/rack_ui.r
    `src/catalog.rs` combines the manifest, `installed.json` and scan results into one
    `SuiteStatus` per suite: new, found on disk, up to date, update available, files missing, or
    unavailable for this platform.
-3. **Draw.** The rack-faceplate layout keeps all visual tokens in `src/ui.rs`. The side bar lists
-   suites, the centre is a searchable per-suite plug-in browser, and the right is the selected
-   plug-in's preview and detail. `src/preview.rs` decodes WebP previews on workers into a
-   bounded texture cache (six live textures, two decodes in flight).
-4. **Act.** Controls push `UiAction` / `Action` values into a queue that `InstallerApp::ui`
-   applies after drawing. Install, update and reinstall actions first open the confirmation
-   modal. If a DAW is running, a second confirmation follows. Nothing is downloaded before
-   confirmation.
+3. **Resolve and draw.** `src/app/view.rs` turns catalogue, installed-state, job and folder
+   facts into display values, textures and overlays. `vn-installer-ui` owns the rack-faceplate
+   layout, product theme, controls, prompts and transient selection/search state. The side bar
+   lists suites, the centre is a searchable per-suite plug-in browser, and the right is the
+   selected plug-in's preview and detail. `src/preview.rs` still decodes WebP previews on
+   workers into a bounded texture cache (six live textures, two decodes in flight); the UI
+   asks for a preview through an intent and receives loaded textures in the next view.
+4. **Act.** The interface returns `Intent` requests, and `src/app/intents.rs` translates them
+   into the installer's own `Action` or direct state change. Install, update and reinstall
+   requests first open the confirmation modal. If a DAW is running, a second confirmation
+   follows. Requests are revalidated by the host; the UI never performs work. Nothing is
+   downloaded before confirmation.
 5. **Install.** `src/github.rs` streams an archive and checks its size and SHA-256 against the
    manifest. `src/install.rs` maps the zip's VST3, CLAP and guide entries into the target folders,
    validates the remembered paths, swaps in the new roots through same-folder backups (restoring
@@ -75,9 +84,10 @@ The standard plug-in and guide folders are documented in the [README](README.md#
 ```text
 src/
   main.rs           entry point (window, --list, --version, Windows --uninstall)
-  app.rs            window state, background messages, banners, dialogs and actions
-  app/rack_ui.rs    rack-faceplate layout: suite sidebar, plug-in browser, preview, footer
-  ui.rs             light/dark tokens, Schibsted Grotesk weights, icons and custom controls
+  app.rs            window state, background messages and eframe startup
+  app/view.rs       installer state -> upstream InstallerView display data
+  app/intents.rs    upstream Intent -> validated installer operations
+  app/ui_tests.rs   headless integration tests of the full view/intent path
   plugin_info.rs    bundled plug-in roles/descriptions and suite defaults
   plugin_previews.rs generated lookup of embedded WebP previews
   preview.rs        worker-thread WebP decoding and bounded texture cache
@@ -99,7 +109,6 @@ assets/
   previews/         58 real plug-in interface captures as WebP (1.7 MB)
   logos/            <suite id>-dark.png / -light.png, from VST_Craft's Manuals/Images
   brand/            VST_Craft and Crafted Audio logos, app icon and social preview
-  fonts/            Schibsted Grotesk variable UI font and its SIL OFL 1.1 licence
   plugins.json      bundled plug-in copy and preview lookup
 assets/screenshots/ README captures and the expanded Install folders drawer
 examples/           make_brand_images.rs: regenerates the app icon and README banner
@@ -108,6 +117,13 @@ packaging/macos/    Info.plist for the .app bundle
 tests/              integration tests; fixtures/manifest.json is the real v0.3.0 manifest
 mockups/            rack-faceplate HTML/JS design reference (not shipped in the app)
 ```
+
+The rack layout, product palette and Schibsted Grotesk asset now live in
+[`vn-core/crates/vn-installer-ui`](https://github.com/vecnode/vn-core/tree/main/crates/vn-installer-ui);
+its boundary and the cutover record are in
+[`vn-core/docs/INSTALLER-UI.md`](https://github.com/vecnode/vn-core/blob/main/docs/INSTALLER-UI.md).
+The installer's `assets/` directory still carries all product content and artwork: plug-in
+copy, previews, emblems and logos.
 
 ## Manifest and plug-in catalogue
 

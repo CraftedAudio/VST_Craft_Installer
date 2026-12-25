@@ -2,8 +2,8 @@
 
 A front-end design exploration for the installer: warmer, more authored, and still a
 straightforward task screen. This was the visual reference for the egui implementation in
-[`src/app/rack_ui.rs`](../../src/app/rack_ui.rs); the HTML preview remains a quick, browser-only
-way to inspect the direction.
+[`vn-installer-ui`'s rack renderer](https://github.com/vecnode/vn-core/blob/main/crates/vn-installer-ui/src/rack.rs);
+the HTML preview remains a quick, browser-only way to inspect the direction.
 
 ## Preview
 
@@ -44,7 +44,7 @@ Deep links open a specific state, for example `?suite=breakers&plugin=B-LUFS` or
   `assets/brand`, `assets/logos` and `assets/emblems` folders. `assets/emblems` holds the square
   emblem crops used by the preview and the desktop app.
 - The interface is set in **Schibsted Grotesk** (SIL OFL 1.1); the font and license live
-  in the repository's `assets/fonts/` folder.
+  in `crates/vn-installer-ui/assets/fonts` in the `vecnode/vn-core` repository.
 - Release and suite copy is based on the repository fixture; per-plugin copy is based
   on Crafted Audio/VST_Craft's published READMEs, mapped to the same 58 plug-ins.
 - The 58 interface captures in `assets/previews/` are real plug-in screenshots from

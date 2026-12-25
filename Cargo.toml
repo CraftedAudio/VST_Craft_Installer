@@ -25,6 +25,7 @@ sysinfo = "0.40.4"
 tempfile = "3.27.0"
 time = { version = "0.3.55", features = ["local-offset"] }
 ureq = { version = "3.5.2", features = ["json"] }
+vn-installer-ui = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-installer-ui" }
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 # Start menu / desktop shortcuts and the Settings > Apps entry (already in the build through sysinfo).

@@ -3136,6 +3136,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "vn-installer-ui"
+version = "0.8.0"
+source = "git+https://github.com/vecnode/vn-core?tag=v0.8.0#f34e0af00bf7526280065367eef52d8a3f61472a"
+dependencies = [
+ "egui",
+]
+
+[[package]]
 name = "vst-craft-installer"
 version = "0.2.0"
 dependencies = [
@@ -3157,6 +3165,7 @@ dependencies = [
  "tempfile",
  "time",
  "ureq",
+ "vn-installer-ui",
  "windows",
  "winresource",
  "zip",
