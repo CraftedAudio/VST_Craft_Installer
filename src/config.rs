@@ -1,9 +1,9 @@
 //! Repos and the optional access token.
 //!
-//! The installer reads releases through the GitHub REST API without signing in. That only works
-//! for public repos. While VST_Craft is still private, set `VST_CRAFT_TOKEN` (a fine-grained
-//! token with read access to the repo's contents) before starting the installer. The token is
-//! only read from the environment and never saved.
+//! The installer reads the public releases through the GitHub REST API without signing in. For a
+//! private fork or a higher rate limit, set `VST_CRAFT_TOKEN` (a fine-grained token with read
+//! access to the repo's contents) before starting the installer. The token is only read from the
+//! environment and never saved.
 
 /// Repo whose releases hold the plugin suites and `manifest.json`.
 pub const PLUGINS_REPO: &str = "CraftedAudio/VST_Craft";

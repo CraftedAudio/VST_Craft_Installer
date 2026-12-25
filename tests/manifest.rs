@@ -1,8 +1,9 @@
-//! Checks against the real `manifest.json` from the VST_Craft v0.1.0 release.
+//! Checks against the real `manifest.json` from the VST_Craft v0.3.0 release.
 
-use vst_craft_installer::catalog::{SuiteStatus, suite_status};
+use vst_craft_installer::catalog::{SuiteStatus, suite_status, suite_status_with_found};
 use vst_craft_installer::manifest::{Manifest, Platform};
 use vst_craft_installer::paths::InstallDirs;
+use vst_craft_installer::scan;
 use vst_craft_installer::state::InstalledSuite;
 
 fn fixture() -> Manifest {
@@ -10,11 +11,11 @@ fn fixture() -> Manifest {
 }
 
 #[test]
-fn parses_v0_1_0() {
+fn parses_v0_3_0() {
     let m = fixture();
     assert_eq!(m.schema, 1);
-    assert_eq!(m.version, "0.1.0");
-    assert_eq!(m.tag, "v0.1.0");
+    assert_eq!(m.version, "0.3.0");
+    assert_eq!(m.tag, "v0.3.0");
     assert_eq!(m.repository, "CraftedAudio/VST_Craft");
     let ids: Vec<_> = m.suites.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(
@@ -33,16 +34,33 @@ fn parses_v0_1_0() {
     assert_eq!(breakers.name, "Breakers Audio");
     assert!(breakers.plugins.iter().all(|p| p.series.is_some()));
     let win = breakers.download_for(Platform::Windows).unwrap();
-    assert_eq!(win.asset, "Breakers-Audio-Windows-v0.1.0.zip");
+    assert_eq!(win.asset, "Breakers-Audio-Windows-v0.3.0.zip");
     assert_eq!(win.sha256.len(), 64);
+    assert_eq!(breakers.plugins.len(), 38);
+    assert!(breakers.plugins.iter().any(|p| p.name == "S-Effects"));
 
     // Asset names don't always follow "<Name>-Audio": use them as given.
     let fantastic = m.suites.iter().find(|s| s.id == "fantastic").unwrap();
     assert_eq!(
         fantastic.download_for(Platform::MacOs).unwrap().asset,
-        "FantasticPlugins-macOS-v0.1.0.zip"
+        "FantasticPlugins-macOS-v0.3.0.zip"
     );
-    assert!(fantastic.download_for(Platform::Linux).is_none());
+    assert!(fantastic.download_for(Platform::Linux).is_some());
+}
+
+#[test]
+fn every_suite_ships_for_all_supported_platforms() {
+    let m = fixture();
+    for suite in &m.suites {
+        for platform in [Platform::Windows, Platform::MacOs, Platform::Linux] {
+            let download = suite
+                .download_for(platform)
+                .unwrap_or_else(|| panic!("{} has no {} download", suite.id, platform.key()));
+            assert!(download.size > 0, "{}/{}", suite.id, platform.key());
+            assert_eq!(download.sha256.len(), 64, "{}/{}", suite.id, platform.key());
+            assert!(download.url.starts_with("https://"));
+        }
+    }
 }
 
 #[test]
@@ -68,8 +86,10 @@ fn statuses() {
         suite_status(folkvang, &m.version, None, platform, &dirs),
         SuiteStatus::NotInstalled
     );
+    let mut no_linux = folkvang.clone();
+    no_linux.downloads.remove("linux");
     assert_eq!(
-        suite_status(folkvang, &m.version, None, Platform::Linux, &dirs),
+        suite_status(&no_linux, &m.version, None, Platform::Linux, &dirs),
         SuiteStatus::Unavailable
     );
 
@@ -91,18 +111,38 @@ fn statuses() {
             installed: "0.0.9".into()
         }
     );
-    inst.version = "0.1.0".into();
+    inst.version = "0.3.0".into();
     assert_eq!(
         suite_status(folkvang, &m.version, Some(&inst), platform, &dirs),
         SuiteStatus::UpToDate {
-            installed: "0.1.0".into()
+            installed: "0.3.0".into()
         }
     );
     std::fs::remove_dir(dirs.vst3.join("EraVerb.vst3")).unwrap();
     assert_eq!(
         suite_status(folkvang, &m.version, Some(&inst), platform, &dirs),
         SuiteStatus::Missing {
-            installed: "0.1.0".into()
+            installed: "0.3.0".into()
         }
+    );
+
+    // A stale record plus a copy found by the scanner is treated as installed (version unknown),
+    // so it can be uninstalled instead of being left as an unusable "files missing" entry.
+    std::fs::create_dir_all(dirs.vst3.join("Elsewhere").join("EraVerb.vst3")).unwrap();
+    let found = scan::scan(
+        std::slice::from_ref(folkvang),
+        platform,
+        std::slice::from_ref(&dirs),
+    );
+    let found = found.for_suite(&folkvang.id);
+    let status = suite_status_with_found(folkvang, &m.version, Some(&inst), platform, found);
+    assert_eq!(status, SuiteStatus::FoundOnDisk);
+    assert!(status.can_uninstall());
+    assert!(!SuiteStatus::NotInstalled.can_uninstall());
+    assert!(
+        !SuiteStatus::Missing {
+            installed: "0.3.0".into()
+        }
+        .can_uninstall()
     );
 }

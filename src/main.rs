@@ -3,11 +3,12 @@
 
 mod app;
 
-use vst_craft_installer::catalog::{Catalog, suite_status};
+use vst_craft_installer::catalog::{Catalog, suite_status_with_found};
 use vst_craft_installer::config::{APP_NAME, Config, VERSION};
 use vst_craft_installer::github::Client;
 use vst_craft_installer::manifest::Platform;
-use vst_craft_installer::paths::{InstallDirs, state_dir};
+use vst_craft_installer::paths::{InstallDirs, preferences_dir, state_dir};
+use vst_craft_installer::scan;
 use vst_craft_installer::settings::Settings;
 use vst_craft_installer::state::InstalledState;
 
@@ -30,12 +31,17 @@ fn main() -> anyhow::Result<()> {
     }
     vst_craft_installer::setup::on_start();
 
+    let (width, height, size_pinned) = window_size();
+    let mut viewport = eframe::egui::ViewportBuilder::default()
+        .with_title(APP_NAME)
+        .with_inner_size([width, height])
+        .with_min_inner_size([1040.0, 680.0])
+        .with_icon(window_icon());
+    if !size_pinned {
+        viewport = viewport.with_maximized(true);
+    }
     let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_title(APP_NAME)
-            .with_inner_size([760.0, 640.0])
-            .with_min_inner_size([520.0, 400.0])
-            .with_icon(window_icon()),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
@@ -44,6 +50,22 @@ fn main() -> anyhow::Result<()> {
         Box::new(|cc| Ok(Box::new(app::InstallerApp::new(cc)))),
     )
     .map_err(|e| anyhow::anyhow!("Could not open the window: {e}"))
+}
+
+/// The desktop composition is designed for 1400×860. A normal launch opens maximized, and the app
+/// scales the layout to fit a smaller client area. `VST_CRAFT_UI_SIZE=1120x720` pins the size and
+/// disables that fit zoom so the compact layout can be reviewed at exact dimensions.
+fn window_size() -> (f32, f32, bool) {
+    let Some(value) = std::env::var("VST_CRAFT_UI_SIZE").ok() else {
+        return (1400.0, 860.0, false);
+    };
+    let Some((width, height)) = value.split_once('x') else {
+        return (1400.0, 860.0, false);
+    };
+    match (width.parse::<f32>(), height.parse::<f32>()) {
+        (Ok(width), Ok(height)) if width >= 1040.0 && height >= 680.0 => (width, height, true),
+        _ => (1400.0, 860.0, false),
+    }
 }
 
 /// The app icon (the waveform mark) for the title bar and taskbar.
@@ -99,19 +121,24 @@ fn list() -> anyhow::Result<()> {
     let client = Client::new(config.token.clone());
     let catalog = Catalog::load(&client, &config)?;
     let state_dir = state_dir()?;
-    let dirs = Settings::load_from(&state_dir)?.install_dirs(&InstallDirs::standard()?);
+    let standard = InstallDirs::standard()?;
+    let preferences = preferences_dir()?;
+    let configured =
+        Settings::load_for_user(&preferences, Some(&state_dir))?.install_dirs(&standard);
     let state = InstalledState::load_from(&state_dir)?;
+    let search = scan::search_dirs(&standard, &configured, &state);
+    let found = scan::scan(&catalog.manifest.suites, Platform::current(), &search);
     println!(
         "Latest release: {} ({})",
         catalog.manifest.tag, catalog.manifest.date
     );
     for suite in &catalog.manifest.suites {
-        let status = suite_status(
+        let status = suite_status_with_found(
             suite,
             &catalog.manifest.version,
             state.suites.get(&suite.id),
             Platform::current(),
-            &dirs,
+            found.for_suite(&suite.id),
         );
         println!("  {:<20} {}", suite.name, status.label());
     }

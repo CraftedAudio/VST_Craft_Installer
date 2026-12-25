@@ -11,7 +11,9 @@ publish = false
 anyhow = "1.0.105"
 dirs = "7.0.0"
 eframe = { version = "0.37.0", default-features = false, features = ["clipboard", "default_fonts", "glow", "wayland", "x11"] }
-image = { version = "0.25.10", default-features = false, features = ["png", "ico"] }
+# The compact theme toggle uses the bundled monochrome sun/moon glyphs.
+egui = { version = "0.37.0", default-features = false, features = ["monochrome_emoji_fonts"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "ico", "webp"] }
 open = "5.4.5"
 rfd = "0.18.0"
 self-replace = "1.5.1"
@@ -21,7 +23,9 @@ serde_json = "1.0.154"
 sha2 = "0.11.2"
 sysinfo = "0.40.4"
 tempfile = "3.27.0"
+time = { version = "0.3.55", features = ["local-offset"] }
 ureq = { version = "3.5.2", features = ["json"] }
+vn-installer-ui = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-installer-ui" }
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 # Start menu / desktop shortcuts and the Settings > Apps entry (already in the build through sysinfo).
@@ -40,3 +44,6 @@ opt-level = 2
 lto = "thin"
 codegen-units = 1
 strip = true
+
+[dev-dependencies]
+egui_kittest = "0.37.0"

@@ -85,6 +85,44 @@ fn join_all(base: &Path, parts: &[&str]) -> PathBuf {
     parts.iter().fold(base.to_path_buf(), |p, s| p.join(s))
 }
 
+/// Refuses recorded paths that are not below the folders saved with the installed suite.
+fn validate_recorded_paths(paths: &[PathBuf], dirs: &InstallDirs) -> Result<()> {
+    for path in paths {
+        let mut base = None;
+        for candidate in [&dirs.vst3, &dirs.clap, &dirs.guides] {
+            if path.starts_with(candidate) && path != candidate.as_path() {
+                base = Some(candidate);
+                break;
+            }
+        }
+        let Some(base) = base else {
+            bail!(
+                "Refusing to remove {}: it is outside the install folders recorded for this suite",
+                path.display()
+            );
+        };
+        // A recorded path can be missing (deleted by hand). When it exists, also make sure
+        // none of its parent folders is a symlink that leads outside the recorded root.
+        if std::fs::symlink_metadata(path).is_ok() {
+            let parent = path
+                .parent()
+                .context("Recorded install path has no parent")?;
+            let resolved_base = std::fs::canonicalize(base)
+                .with_context(|| format!("Could not resolve {}", base.display()))?;
+            let resolved_parent = std::fs::canonicalize(parent)
+                .with_context(|| format!("Could not resolve {}", parent.display()))?;
+            if !resolved_parent.starts_with(&resolved_base) {
+                bail!(
+                    "Refusing to remove {}: its parent resolves outside {}",
+                    path.display(),
+                    base.display()
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Installs `zip_path` (already verified) for `suite_name`, replacing what `previous` installed.
 /// `staging` must be an empty folder (it is left with leftovers for the caller to delete).
 pub fn install_zip(
@@ -99,6 +137,9 @@ pub fn install_zip(
     let file =
         File::open(zip_path).with_context(|| format!("Could not open {}", zip_path.display()))?;
     let mut archive = zip::ZipArchive::new(file).context("The download is not a valid zip")?;
+    if let Some(previous) = previous {
+        validate_recorded_paths(&previous.paths, previous.dirs_or(dirs))?;
+    }
 
     // 1. Extract into staging, remembering final destinations.
     //    Staging mirrors the final paths: staging/<index of root>/<rel path>.
@@ -166,19 +207,10 @@ pub fn install_zip(
         bail!("The download has no VST3 or CLAP plugins for {suite_name}. Nothing was installed.");
     }
 
-    // 2. Swap staged items into place.
-    for (idx, root) in roots.iter().enumerate() {
-        progress(&format!("Installing {}", file_name(root)));
-        let staged = staging.join(idx.to_string()).join(file_name(root));
-        if let Some(parent) = root.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("Could not create {}", parent.display()))?;
-        }
-        remove_path(root)?;
-        move_path(&staged, root)?;
-        #[cfg(target_os = "macos")]
-        clear_quarantine(root);
-    }
+    // 2. Swap staged items into place, keeping every replaced copy until all moves succeed.
+    swap_new_roots(staging, &roots, dirs, progress, &mut |from, to| {
+        move_path(from, to)
+    })?;
 
     let new: BTreeSet<&PathBuf> = roots.iter().collect();
 
@@ -207,10 +239,150 @@ pub fn install_zip(
     })
 }
 
+/// An existing install item moved aside before its replacement is put in place.
+struct Backup {
+    /// Temporary folder beside the install item. Its destructor removes the backup.
+    dir: tempfile::TempDir,
+    path: PathBuf,
+}
+
+struct SwappedRoot {
+    root: PathBuf,
+    backup: Option<Backup>,
+}
+
+/// Moves every staged item into place, backing up existing items first. If any move fails,
+/// every root already swapped (including the failed one) is restored before returning the error.
+fn swap_new_roots(
+    staging: &Path,
+    roots: &[PathBuf],
+    dirs: &InstallDirs,
+    progress: &mut dyn FnMut(&str),
+    move_in: &mut dyn FnMut(&Path, &Path) -> Result<()>,
+) -> Result<()> {
+    let mut swapped = Vec::new();
+    for (idx, root) in roots.iter().enumerate() {
+        progress(&format!("Installing {}", file_name(root)));
+        let staged = staging.join(idx.to_string()).join(file_name(root));
+        if let Some(parent) = root.parent()
+            && let Err(error) = std::fs::create_dir_all(parent)
+                .with_context(|| format!("Could not create {}", parent.display()))
+        {
+            let problems = rollback_swaps(&mut swapped, dirs);
+            return Err(with_rollback(error, problems));
+        }
+        let backup = match backup_existing(root) {
+            Ok(backup) => backup,
+            Err(error) => {
+                let problems = rollback_swaps(&mut swapped, dirs);
+                return Err(with_rollback(error, problems));
+            }
+        };
+        swapped.push(SwappedRoot {
+            root: root.clone(),
+            backup,
+        });
+        if let Err(error) = move_in(&staged, root) {
+            let problems = rollback_swaps(&mut swapped, dirs);
+            return Err(with_rollback(error, problems));
+        }
+        #[cfg(target_os = "macos")]
+        clear_quarantine(root);
+    }
+    // The old copies stay intact until every new root is in place. Dropping the temp
+    // folders now removes the backups.
+    drop(swapped);
+    Ok(())
+}
+
+fn backup_existing(root: &Path) -> Result<Option<Backup>> {
+    match std::fs::symlink_metadata(root) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(error).with_context(|| format!("Could not inspect {}", root.display()));
+        }
+    }
+    let parent = root
+        .parent()
+        .with_context(|| format!("{} has no parent folder", root.display()))?;
+    let name = root
+        .file_name()
+        .with_context(|| format!("{} has no file name", root.display()))?;
+    let dir = tempfile::Builder::new()
+        .prefix(".vstcraft-backup-")
+        .tempdir_in(parent)
+        .with_context(|| format!("Could not create a backup folder in {}", parent.display()))?;
+    let path = dir.path().join(name);
+    std::fs::rename(root, &path)
+        .with_context(|| format!("Could not back up {}", root.display()))?;
+    Ok(Some(Backup { dir, path }))
+}
+
+fn rollback_swaps(swapped: &mut Vec<SwappedRoot>, dirs: &InstallDirs) -> Vec<String> {
+    let mut problems = Vec::new();
+    for item in swapped.drain(..).rev() {
+        if let Err(error) = remove_path(&item.root) {
+            problems.push(format!("{error:#}"));
+            if let Some(backup) = item.backup {
+                let kept = keep_backup(backup);
+                problems.push(format!("the previous copy was kept at {}", kept.display()));
+            }
+            continue;
+        }
+        if let Some(backup) = item.backup {
+            if let Err(error) = restore_backup(&item.root, backup) {
+                problems.push(format!("{error:#}"));
+            }
+        } else {
+            prune_empty_parents(&item.root, dirs);
+        }
+    }
+    problems
+}
+
+fn restore_backup(root: &Path, backup: Backup) -> Result<()> {
+    let Backup { dir, path } = backup;
+    match std::fs::rename(&path, root) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            // Never let the temp-folder destructor discard the only remaining old copy.
+            let _ = dir.keep();
+            Err(error).with_context(|| {
+                format!(
+                    "Could not restore {}. The previous copy is kept at {}",
+                    root.display(),
+                    path.display()
+                )
+            })
+        }
+    }
+}
+
+fn keep_backup(backup: Backup) -> PathBuf {
+    let Backup { dir, path } = backup;
+    let _ = dir.keep();
+    path
+}
+
+fn with_rollback(error: anyhow::Error, problems: Vec<String>) -> anyhow::Error {
+    if problems.is_empty() {
+        error.context(
+            "The install was stopped and the install folders were restored to their previous state",
+        )
+    } else {
+        error.context(format!(
+            "The install was stopped, but the rollback needs attention: {}",
+            problems.join("; ")
+        ))
+    }
+}
+
 /// Removes everything a suite installed, and the suite/series folders that leaves empty.
 /// `fallback` is used for pruning when the record has no folders (older records).
 pub fn uninstall(suite: &InstalledSuite, fallback: &InstallDirs) -> Result<()> {
     let dirs = suite.dirs_or(fallback);
+    validate_recorded_paths(&suite.paths, dirs)?;
     for path in &suite.paths {
         remove_path(path)?;
         prune_empty_parents(path, dirs);
@@ -381,6 +553,174 @@ mod tests {
         );
     }
 
+    #[test]
+    fn rejects_archive_paths_that_escape_the_install_roots() {
+        let d = dirs(Path::new("/x"));
+        for entry in [
+            "../Escape.vst3",
+            "Suite/../../Escape.vst3",
+            "/absolute/Escape.vst3",
+        ] {
+            assert_eq!(
+                map_entry(Path::new(entry), "Suite", &d),
+                None,
+                "{entry} must not map outside the install roots"
+            );
+        }
+    }
+
+    #[test]
+    fn uninstall_validates_every_recorded_path_before_removing_anything() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = dirs(&tmp.path().join("dest"));
+        let valid = d.vst3.join("Suite/A.vst3");
+        std::fs::create_dir_all(&valid).unwrap();
+        std::fs::write(valid.join("plugin"), "keep").unwrap();
+        let outside = tmp.path().join("outside.txt");
+        std::fs::write(&outside, "do not delete").unwrap();
+        let suite = InstalledSuite {
+            version: "1.0.0".into(),
+            installed_at: 0,
+            paths: vec![valid.clone(), outside.clone()],
+            dirs: Some(d.clone()),
+        };
+
+        let error = uninstall(&suite, &d).unwrap_err();
+        let message = format!("{error:#}");
+        assert!(message.contains("outside the install folders"), "{message}");
+        assert!(valid.exists(), "validation must finish before any removal");
+        assert!(outside.exists(), "the outside file must be left alone");
+    }
+
+    #[test]
+    fn uninstall_rejects_recorded_paths_through_symlinked_parents() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = dirs(&tmp.path().join("dest"));
+        let outside = tmp.path().join("outside");
+        let outside_plugin = outside.join("A.vst3");
+        std::fs::create_dir_all(&outside_plugin).unwrap();
+        std::fs::write(outside_plugin.join("keep"), "keep").unwrap();
+        std::fs::create_dir_all(&d.vst3).unwrap();
+        let link = d.vst3.join("Suite");
+        let linked = {
+            #[cfg(unix)]
+            {
+                std::os::unix::fs::symlink(&outside, &link).is_ok()
+            }
+            #[cfg(windows)]
+            {
+                std::os::windows::fs::symlink_dir(&outside, &link).is_ok()
+            }
+        };
+        if !linked {
+            // Windows without symlink privilege cannot exercise this case.
+            return;
+        }
+        let recorded = link.join("A.vst3");
+        let suite = InstalledSuite {
+            version: "1.0.0".into(),
+            installed_at: 0,
+            paths: vec![recorded],
+            dirs: Some(d.clone()),
+        };
+
+        let error = uninstall(&suite, &d).unwrap_err();
+        let message = format!("{error:#}");
+        assert!(message.contains("resolves outside"), "{message}");
+        assert!(outside_plugin.join("keep").exists());
+    }
+
+    #[test]
+    fn install_refuses_an_invalid_previous_record_before_swapping() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = dirs(&tmp.path().join("dest"));
+        let old = d.vst3.join("Suite/Core Series/A.vst3");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("old.txt"), "old").unwrap();
+        let outside = tmp.path().join("outside.txt");
+        std::fs::write(&outside, "do not delete").unwrap();
+        let previous = InstalledSuite {
+            version: "1.0.0".into(),
+            installed_at: 0,
+            paths: vec![old.clone(), outside],
+            dirs: Some(d.clone()),
+        };
+        let zip = tmp.path().join("new.zip");
+        make_zip(&zip, &[("Suite/Core Series/A.vst3/new.txt", "new")]);
+        let staging = tmp.path().join("staging");
+        std::fs::create_dir_all(&staging).unwrap();
+
+        let error = install_zip(
+            &zip,
+            "Suite",
+            "2.0.0",
+            &d,
+            Some(&previous),
+            &staging,
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("outside the install folders"),
+            "{error:#}"
+        );
+        assert_eq!(read(old.join("old.txt")), "old");
+        assert!(!old.join("new.txt").exists());
+    }
+
+    #[test]
+    fn failed_swaps_restore_every_previous_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = dirs(&tmp.path().join("dest"));
+        let first = d.vst3.join("Suite/Core Series/A.vst3");
+        let second = d.clap.join("Suite/Core Series/B.clap");
+        for (root, old) in [(&first, "old first"), (&second, "old second")] {
+            std::fs::create_dir_all(root).unwrap();
+            std::fs::write(root.join("old.txt"), old).unwrap();
+        }
+
+        let staging = tmp.path().join("staging");
+        let staged = [
+            staging.join("0").join(first.file_name().unwrap()),
+            staging.join("1").join(second.file_name().unwrap()),
+        ];
+        for root in &staged {
+            std::fs::create_dir_all(root).unwrap();
+            std::fs::write(root.join("new.txt"), "new").unwrap();
+        }
+        let roots = vec![first.clone(), second.clone()];
+        let mut calls = 0;
+        let result = swap_new_roots(&staging, &roots, &d, &mut |_| {}, &mut |from, to| {
+            calls += 1;
+            if calls == 2 {
+                std::fs::write(to, "partial new file")?;
+                anyhow::bail!("injected move failure");
+            }
+            move_path(from, to)
+        });
+
+        let error = result.expect_err("the second move must fail");
+        let message = format!("{error:#}");
+        assert!(message.contains("injected move failure"), "{message}");
+        assert!(
+            message.contains("restored to their previous state"),
+            "{message}"
+        );
+        assert_eq!(read(first.join("old.txt")), "old first");
+        assert_eq!(read(second.join("old.txt")), "old second");
+        assert!(!first.join("new.txt").exists());
+        assert!(!second.join("new.txt").exists());
+        for parent in [first.parent().unwrap(), second.parent().unwrap()] {
+            let leftovers: Vec<_> = std::fs::read_dir(parent)
+                .unwrap()
+                .filter_map(|entry| entry.ok())
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .filter(|name| name.starts_with(".vstcraft-backup-"))
+                .collect();
+            assert!(leftovers.is_empty(), "{leftovers:?}");
+        }
+    }
+
     fn make_zip(path: &Path, files: &[(&str, &str)]) {
         let mut w = zip::ZipWriter::new(File::create(path).unwrap());
         let opts = zip::write::SimpleFileOptions::default();
@@ -472,6 +812,18 @@ mod tests {
             "dropped plugins and their emptied series folder are removed"
         );
         assert!(!d.guides.join("Suite").exists());
+        for parent in [&d.vst3, &d.clap] {
+            let backup_dirs: Vec<_> = std::fs::read_dir(parent.join("Suite/Core Series"))
+                .unwrap()
+                .filter_map(|entry| entry.ok())
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .filter(|name| name.starts_with(".vstcraft-backup-"))
+                .collect();
+            assert!(
+                backup_dirs.is_empty(),
+                "backups must be removed: {backup_dirs:?}"
+            );
+        }
 
         // The recorded folders are used, whatever the current folders are.
         uninstall(&second, &dirs(Path::new("/elsewhere"))).unwrap();

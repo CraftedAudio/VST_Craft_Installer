@@ -11,7 +11,8 @@ use crate::config::Config;
 use crate::github::{Asset, Client, Release};
 use crate::install;
 use crate::manifest::{Manifest, Platform, Suite, parse_version};
-use crate::paths::{Format, InstallDirs, suite_data_dirs};
+use crate::paths::{InstallDirs, suite_data_dirs};
+use crate::scan::{self, FoundPlugin};
 use crate::state::{InstalledState, InstalledSuite};
 
 pub const MANIFEST_ASSET: &str = "manifest.json";
@@ -125,6 +126,18 @@ impl SuiteStatus {
                 | SuiteStatus::Missing { .. }
         )
     }
+
+    /// Whether removing the suite's plug-ins makes sense. A stale record whose files are gone,
+    /// or a suite that was never installed, is not uninstallable. Saved user files are handled
+    /// separately (the "Saved files…" action when no plug-ins are installed).
+    pub fn can_uninstall(&self) -> bool {
+        matches!(
+            self,
+            SuiteStatus::UpToDate { .. }
+                | SuiteStatus::UpdateAvailable { .. }
+                | SuiteStatus::FoundOnDisk
+        )
+    }
 }
 
 pub fn suite_status(
@@ -134,14 +147,34 @@ pub fn suite_status(
     platform: Platform,
     dirs: &InstallDirs,
 ) -> SuiteStatus {
+    let scan = scan::scan(
+        std::slice::from_ref(suite),
+        platform,
+        std::slice::from_ref(dirs),
+    );
+    suite_status_with_found(
+        suite,
+        latest_version,
+        installed,
+        platform,
+        scan.for_suite(&suite.id),
+    )
+}
+
+/// Like [`suite_status`], but using a scan result computed earlier (instead of walking the disk
+/// for every status check).
+pub fn suite_status_with_found(
+    suite: &Suite,
+    latest_version: &str,
+    installed: Option<&InstalledSuite>,
+    platform: Platform,
+    found: &[FoundPlugin],
+) -> SuiteStatus {
     if suite.download_for(platform).is_none() {
         return SuiteStatus::Unavailable;
     }
     match installed {
-        Some(inst) if !inst.any_present() => SuiteStatus::Missing {
-            installed: inst.version.clone(),
-        },
-        Some(inst) => {
+        Some(inst) if inst.any_present() => {
             let newer = match (parse_version(latest_version), parse_version(&inst.version)) {
                 (Some(latest), Some(have)) => latest > have,
                 _ => latest_version.trim_start_matches('v') != inst.version,
@@ -156,36 +189,25 @@ pub fn suite_status(
                 }
             }
         }
-        None if found_on_disk(suite, platform, dirs) => SuiteStatus::FoundOnDisk,
+        _ if !found.is_empty() => SuiteStatus::FoundOnDisk,
+        Some(inst) => SuiteStatus::Missing {
+            installed: inst.version.clone(),
+        },
         None => SuiteStatus::NotInstalled,
     }
 }
 
-/// Plugins of this suite already in the format folders, either in `<Suite>/<Series>/` (where this
-/// installer puts them) or directly in the folder (copied there by hand).
-fn found_on_disk(suite: &Suite, platform: Platform, dirs: &InstallDirs) -> bool {
-    !found_paths(suite, platform, dirs).is_empty()
-}
-
-/// This suite's plugins found in the format folders (nested or loose), and its guide folder.
+/// This suite's plugins found by scanning the format folders under `dirs`.
 pub fn found_paths(suite: &Suite, platform: Platform, dirs: &InstallDirs) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    for plugin in suite.plugins_for(platform) {
-        for f in Format::ALL {
-            let base = dirs.plugin_dir(f);
-            let file = format!("{}.{}", plugin.name, f.extension());
-            let mut nested = base.join(&suite.name);
-            if let Some(series) = &plugin.series {
-                nested.push(series);
-            }
-            for path in [nested.join(&file), base.join(&file)] {
-                if std::fs::symlink_metadata(&path).is_ok() && !found.contains(&path) {
-                    found.push(path);
-                }
-            }
-        }
-    }
-    found
+    scan::scan(
+        std::slice::from_ref(suite),
+        platform,
+        std::slice::from_ref(dirs),
+    )
+    .for_suite(&suite.id)
+    .iter()
+    .map(|found| found.path.clone())
+    .collect()
 }
 
 /// Removes a suite: what this installer recorded for it, or (for plugins copied by hand) its
@@ -206,17 +228,27 @@ pub fn remove_suite(
         state.save_to(state_dir)?;
         done.push(format!("Removed the {} plugins", suite.name));
     }
-    // Also anything still found (hand-copied copies, or a record that missed something).
-    for dirs in search {
-        let mut paths = found_paths(suite, Platform::current(), dirs);
-        let guides = dirs.guides.join(&suite.name);
-        if guides.is_dir() {
-            paths.push(guides);
+    // Also anything still found (hand-copied copies, a moved copy, or a record that missed
+    // something). The scanner covers all the folders supplied by the caller, at any supported
+    // nesting depth.
+    let scan = scan::scan(std::slice::from_ref(suite), Platform::current(), search);
+    for found in scan.for_suite(&suite.id) {
+        let path = &found.path;
+        install::remove_path(path)?;
+        if let Some(dirs) = search
+            .iter()
+            .find(|dirs| path.starts_with(&dirs.vst3) || path.starts_with(&dirs.clap))
+        {
+            install::prune_empty_parents(path, dirs);
         }
-        for path in paths {
-            install::remove_path(&path)?;
-            install::prune_empty_parents(&path, dirs);
-            done.push(format!("Removed {}", path.display()));
+        done.push(format!("Removed {}", path.display()));
+    }
+    for dirs in search {
+        let guides = dirs.guides.join(&suite.name);
+        if guides.exists() {
+            install::remove_path(&guides)?;
+            install::prune_empty_parents(&guides, dirs);
+            done.push(format!("Removed {}", guides.display()));
         }
     }
     if remove_data {
@@ -336,8 +368,8 @@ mod tests {
         assert_eq!(target_dirs(Some(&inst), &new), new);
     }
 
-    /// Folkvang from the v0.1.0 manifest, with its plugins also listed for the platform running
-    /// the tests (v0.1.0 has no Linux builds, and removal looks for this platform's plugins).
+    /// Folkvang from the fixture manifest, with its plugins also listed for the platform running
+    /// the tests (removal looks for this platform's plugins).
     fn folkvang() -> Suite {
         let m = Manifest::parse(include_str!("../tests/fixtures/manifest.json")).unwrap();
         let mut suite = m.suites.into_iter().find(|s| s.id == "folkvang").unwrap();
