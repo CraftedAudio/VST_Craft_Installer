@@ -31,13 +31,17 @@ fn main() -> anyhow::Result<()> {
     }
     vst_craft_installer::setup::on_start();
 
-    let (width, height) = window_size();
+    let (width, height, size_pinned) = window_size();
+    let mut viewport = eframe::egui::ViewportBuilder::default()
+        .with_title(APP_NAME)
+        .with_inner_size([width, height])
+        .with_min_inner_size([1040.0, 680.0])
+        .with_icon(window_icon());
+    if !size_pinned {
+        viewport = viewport.with_maximized(true);
+    }
     let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_title(APP_NAME)
-            .with_inner_size([width, height])
-            .with_min_inner_size([1040.0, 680.0])
-            .with_icon(window_icon()),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
@@ -48,18 +52,19 @@ fn main() -> anyhow::Result<()> {
     .map_err(|e| anyhow::anyhow!("Could not open the window: {e}"))
 }
 
-/// The desktop composition is designed for 1400×860. `VST_CRAFT_UI_SIZE=1120x720` makes it
-/// possible to review the compact layout without changing the normal launch size.
-fn window_size() -> (f32, f32) {
+/// The desktop composition is designed for 1400×860. A normal launch opens maximized, and the app
+/// scales the layout to fit a smaller client area. `VST_CRAFT_UI_SIZE=1120x720` pins the size and
+/// disables that fit zoom so the compact layout can be reviewed at exact dimensions.
+fn window_size() -> (f32, f32, bool) {
     let Some(value) = std::env::var("VST_CRAFT_UI_SIZE").ok() else {
-        return (1400.0, 860.0);
+        return (1400.0, 860.0, false);
     };
     let Some((width, height)) = value.split_once('x') else {
-        return (1400.0, 860.0);
+        return (1400.0, 860.0, false);
     };
     match (width.parse::<f32>(), height.parse::<f32>()) {
-        (Ok(width), Ok(height)) if width >= 1040.0 && height >= 680.0 => (width, height),
-        _ => (1400.0, 860.0),
+        (Ok(width), Ok(height)) if width >= 1040.0 && height >= 680.0 => (width, height, true),
+        _ => (1400.0, 860.0, false),
     }
 }
 

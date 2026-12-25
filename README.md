@@ -19,6 +19,15 @@ Audio, Folkvang Audio and Audio Crew, built in
   </picture>
 </p>
 
+<p align="center">
+  <a href="assets/screenshots/install-prompt-dark.png">
+    <img alt="Install confirmation: the installer lists the six suites, plug-in and guide counts, formats, download size and destination folders before starting"
+         src="assets/screenshots/install-prompt-dark.png" width="900">
+  </a>
+  <br>
+  <sub>The install confirmation for <b>Install all new</b> — <a href="assets/screenshots/install-prompt-light.png">the light single-suite prompt</a> is the same dialog.</sub>
+</p>
+
 ## Getting started
 
 This is the recommended way to install the VST_Craft plugins: it installs any or all of the
@@ -71,6 +80,13 @@ This route isn't tested by us. Report problems in
 - The 57 previews are embedded WebP images (1.7 MB on disk). They are decoded on worker threads and
   kept in a bounded texture cache, so selecting a plug-in does not block the UI or load every image
   into memory.
+- Every Install, Update or Reinstall action — all suites or one suite — first opens a confirmation
+  modal. It names what will change, the target version and platform, plug-in/guide counts, formats,
+  download size and whether standard or custom folders are used. Nothing downloads until the
+  primary button is chosen; Cancel, Escape or clicking outside leaves everything untouched.
+- Opens maximized and fits the interface scale to the real window size (0.78× to 2.0×) so it fills
+  a large display and stays usable on a small one. The scale refits when the window is restored or
+  resized; `VST_CRAFT_UI_SIZE` pins both size and scale for exact-layout design reviews.
 - Uses the bundled **Schibsted Grotesk** variable typeface (SIL OFL 1.1), measured type weights and
   drawn line icons. A compact theme switch beside **Check for updates** shows a sun in dark mode and
   a moon in light mode. It switches the whole window and remembers the choice in `settings.json`;
@@ -224,6 +240,8 @@ cargo run
 ```
 
 The size override is clamped to at least 1040×680, the minimum supported layout.
+Add `VST_CRAFT_UI_DIALOG=install-all` or `install-suite` to that review run to show the install
+confirmation without starting a download.
 
 A universal macOS build (on a Mac):
 

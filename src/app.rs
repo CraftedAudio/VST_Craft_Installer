@@ -108,11 +108,15 @@ pub struct InstallerApp {
     self_update_error: Option<String>,
     /// Plug-ins found by the last completed scan of the configured and standard folders.
     scan: ScanResult,
+    /// Fit the interface scale to the live window; disabled for exact-size design captures.
+    fit_window_zoom: bool,
     /// Only the newest scan may replace `scan`; slower, older scans are ignored.
     scan_generation: u64,
     scanning: bool,
 
     job: Option<Job>,
+    /// Install action waiting for the user to confirm what will be installed.
+    install_confirm: Option<Action>,
     /// Action waiting for "a DAW is running" confirmation.
     confirm: Option<(Action, Vec<String>)>,
     /// The "Remove <suite>" dialog, while open.
@@ -178,9 +182,11 @@ impl InstallerApp {
             self_update: None,
             self_update_error: None,
             scan: ScanResult::default(),
+            fit_window_zoom: std::env::var_os("VST_CRAFT_UI_SIZE").is_none(),
             scan_generation: 0,
             scanning: false,
             job: None,
+            install_confirm: None,
             confirm: None,
             remove: None,
             setup: setup::offer().map(|offer| SetupDialog {
@@ -488,12 +494,62 @@ impl InstallerApp {
         }
     }
 
+    /// Keep the 1400×860 design filling the actual client area as the window is maximized,
+    /// restored or resized. `inner_rect` is in scaled points, so undo the current zoom to get the
+    /// native window size before choosing the next fit. Design captures disable this entirely.
+    fn fit_window_zoom(&mut self, ctx: &egui::Context) {
+        if !self.fit_window_zoom {
+            return;
+        }
+        let Some(size) = ctx.input(|input| input.viewport().inner_rect.map(|rect| rect.size()))
+        else {
+            return;
+        };
+        let current = ctx.zoom_factor();
+        let target = ui::fit_zoom(size * current);
+        if (target - current).abs() > 0.005 {
+            ctx.set_zoom_factor(target);
+            ctx.request_repaint();
+        }
+    }
+
     fn capture_if_requested(&mut self, ctx: &egui::Context) {
         let Ok(path) = std::env::var("VST_CRAFT_UI_CAPTURE") else {
             return;
         };
         if self.catalog.is_none() || CAPTURE_REQUESTED.load(Ordering::Relaxed) {
             return;
+        }
+        // Pin an install prompt for design-review captures. This is screenshot-only and never
+        // starts a download: it is the same state the Install buttons queue.
+        if self.install_confirm.is_none()
+            && let Ok(dialog) = std::env::var("VST_CRAFT_UI_DIALOG")
+        {
+            match dialog.as_str() {
+                "install-all" => {
+                    let ids: Vec<String> = self
+                        .catalog
+                        .as_ref()
+                        .into_iter()
+                        .flat_map(|catalog| &catalog.manifest.suites)
+                        .filter(|suite| {
+                            matches!(self.status_of(&suite.id), Some(SuiteStatus::NotInstalled))
+                        })
+                        .map(|suite| suite.id.clone())
+                        .collect();
+                    if !ids.is_empty() {
+                        self.install_confirm = Some(Action::Install(ids));
+                        ctx.request_repaint();
+                    }
+                }
+                "install-suite" => {
+                    if let Some(id) = self.selected_suite.clone() {
+                        self.install_confirm = Some(Action::Install(vec![id]));
+                        ctx.request_repaint();
+                    }
+                }
+                _ => {}
+            }
         }
         let started = CAPTURE_STARTED.get_or_init(Instant::now);
         if started.elapsed() < Duration::from_millis(700) {
@@ -942,53 +998,57 @@ impl InstallerApp {
         let Some(dialog) = self.setup.as_mut().filter(|d| d.open) else {
             return;
         };
-        let modal = egui::Modal::new(egui::Id::unique("setup-offer")).show(ctx, |ui| {
-            ui.set_max_width(460.0);
-            let mut accept = None;
-            let mut open_installed = None;
-            match &dialog.offer {
-                Offer::Install { from, installed } => {
-                    let from = from.display();
-                    match installed {
-                        None => {
-                            ui.heading(format!("Install {APP_NAME} on this PC?"));
-                            ui.label(format!(
-                                "It's running from {from}. Installing puts it in Program Files \
+        let pal = Palette::for_dark(ctx.theme() == egui::Theme::Dark);
+        let modal = egui::Modal::new(egui::Id::unique("setup-offer"))
+            .frame(ui::modal_frame(&pal))
+            .backdrop_color(ui::modal_backdrop(&pal))
+            .show(ctx, |ui| {
+                ui.set_max_width(460.0);
+                let mut accept = None;
+                let mut open_installed = None;
+                match &dialog.offer {
+                    Offer::Install { from, installed } => {
+                        let from = from.display();
+                        match installed {
+                            None => {
+                                ui.heading(format!("Install {APP_NAME} on this PC?"));
+                                ui.label(format!(
+                                    "It's running from {from}. Installing puts it in Program Files \
                                  with a Start menu shortcut, so it's easy to find whenever you \
                                  want to check for plug-in updates. It keeps itself up to date \
                                  there."
-                            ));
-                            accept = Some("Install".to_owned());
-                        }
-                        Some(copy) if copy.is_current() => {
-                            ui.heading(format!("{APP_NAME} is already installed"));
-                            let version = copy.version.as_ref().map(|v| format!(" {v}"));
-                            ui.label(format!(
+                                ));
+                                accept = Some("Install".to_owned());
+                            }
+                            Some(copy) if copy.is_current() => {
+                                ui.heading(format!("{APP_NAME} is already installed"));
+                                let version = copy.version.as_ref().map(|v| format!(" {v}"));
+                                ui.label(format!(
                                 "Version{} is installed on this PC, in Program Files. This is a \
                                  downloaded copy (v{VERSION}, in {from}); use the installed one \
                                  from the Start menu instead.",
                                 version.unwrap_or_default()
                             ));
-                            open_installed = Some(copy.exe.clone());
-                        }
-                        Some(copy) => {
-                            ui.heading(format!("Update the installed {APP_NAME}?"));
-                            let version = match &copy.version {
-                                Some(v) => format!("Version {v} is"),
-                                None => "An older version is".to_owned(),
-                            };
-                            ui.label(format!(
-                                "{version} installed on this PC. Install this one (v{VERSION}, \
+                                open_installed = Some(copy.exe.clone());
+                            }
+                            Some(copy) => {
+                                ui.heading(format!("Update the installed {APP_NAME}?"));
+                                let version = match &copy.version {
+                                    Some(v) => format!("Version {v} is"),
+                                    None => "An older version is".to_owned(),
+                                };
+                                ui.label(format!(
+                                    "{version} installed on this PC. Install this one (v{VERSION}, \
                                  from {from}) in its place?"
-                            ));
-                            accept = Some(format!("Install v{VERSION}"));
-                            open_installed = Some(copy.exe.clone());
+                                ));
+                                accept = Some(format!("Install v{VERSION}"));
+                                open_installed = Some(copy.exe.clone());
+                            }
                         }
-                    }
-                    if accept.is_some() {
-                        ui.add_space(4.0);
-                        ui.checkbox(&mut dialog.desktop, "Add a shortcut to the desktop");
-                        ui.label(
+                        if accept.is_some() {
+                            ui.add_space(4.0);
+                            ui.checkbox(&mut dialog.desktop, "Add a shortcut to the desktop");
+                            ui.label(
                             RichText::new(
                                 "Afterwards you can delete the downloaded copy. To uninstall the \
                                  installer later, use Settings > Apps; your plug-ins stay \
@@ -997,60 +1057,60 @@ impl InstallerApp {
                             .weak()
                             .small(),
                         );
+                        }
                     }
-                }
-                Offer::MoveToApplications { from, translocated } => {
-                    ui.heading(format!("Move {APP_NAME} to Applications?"));
-                    let folder = from.parent().unwrap_or(from).display();
-                    ui.label(format!(
-                        "It's running from {folder}. In Applications it's easy to find in \
+                    Offer::MoveToApplications { from, translocated } => {
+                        ui.heading(format!("Move {APP_NAME} to Applications?"));
+                        let folder = from.parent().unwrap_or(from).display();
+                        ui.label(format!(
+                            "It's running from {folder}. In Applications it's easy to find in \
                          Launchpad and Spotlight whenever you want to check for plug-in updates, \
                          and it can keep itself up to date."
-                    ));
-                    if *translocated {
-                        ui.label(
-                            RichText::new(
-                                "macOS is running it from a temporary read-only copy, so it \
+                        ));
+                        if *translocated {
+                            ui.label(
+                                RichText::new(
+                                    "macOS is running it from a temporary read-only copy, so it \
                                  can't update itself from here. Afterwards you can delete the \
                                  copy in Downloads.",
-                            )
+                                )
+                                .weak()
+                                .small(),
+                            );
+                        }
+                        accept = Some("Move to Applications".to_owned());
+                    }
+                }
+                if let Some(e) = &dialog.error {
+                    ui.label(RichText::new(e).color(ui.visuals().error_fg_color));
+                }
+                if busy {
+                    ui.label(
+                        RichText::new("Wait for the current download or install to finish first.")
                             .weak()
                             .small(),
-                        );
-                    }
-                    accept = Some("Move to Applications".to_owned());
+                    );
                 }
-            }
-            if let Some(e) = &dialog.error {
-                ui.label(RichText::new(e).color(ui.visuals().error_fg_color));
-            }
-            if busy {
-                ui.label(
-                    RichText::new("Wait for the current download or install to finish first.")
-                        .weak()
-                        .small(),
-                );
-            }
 
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if let Some(label) = accept
-                    && ui.add_enabled(!busy, egui::Button::new(label)).clicked()
-                {
-                    actions.push(UiAction::SetupAccept);
-                }
-                if let Some(exe) = open_installed
-                    && ui
-                        .add_enabled(!busy, egui::Button::new("Open the installed one"))
-                        .clicked()
-                {
-                    actions.push(UiAction::SetupOpenInstalled(exe));
-                }
-                if ui.button("Not now").clicked() {
-                    actions.push(UiAction::SetupLater);
-                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if let Some(label) = accept
+                        && ui.add_enabled(!busy, egui::Button::new(label)).clicked()
+                    {
+                        actions.push(UiAction::SetupAccept);
+                    }
+                    if let Some(exe) = open_installed
+                        && ui
+                            .add_enabled(!busy, egui::Button::new("Open the installed one"))
+                            .clicked()
+                    {
+                        actions.push(UiAction::SetupOpenInstalled(exe));
+                    }
+                    if ui.button("Not now").clicked() {
+                        actions.push(UiAction::SetupLater);
+                    }
+                });
             });
-        });
         if modal.should_close() {
             actions.push(UiAction::SetupLater);
         }
@@ -1073,53 +1133,63 @@ impl InstallerApp {
             return;
         };
         let name = dialog.name.clone();
-        let modal = egui::Modal::new(egui::Id::unique("remove-suite")).show(ctx, |ui| {
-            ui.set_max_width(460.0);
-            if dialog.plugins {
-                ui.heading(format!("Uninstall {name}?"));
-                ui.label(format!(
+        let pal = Palette::for_dark(ctx.theme() == egui::Theme::Dark);
+        let modal = egui::Modal::new(egui::Id::unique("remove-suite"))
+            .frame(ui::modal_frame(&pal))
+            .backdrop_color(ui::modal_backdrop(&pal))
+            .show(ctx, |ui| {
+                ui.set_max_width(460.0);
+                if dialog.plugins {
+                    ui.heading(format!("Uninstall {name}?"));
+                    ui.label(format!(
                     "This uninstalls the {name} plug-ins (VST3 and CLAP) and their user guides. \
                      Projects that use them will open without them until you install them again."
                 ));
-            } else {
-                ui.heading(format!("Delete saved files for {name}?"));
-                ui.label(format!(
-                    "The {name} plug-ins aren't installed, but they left files."
-                ));
-            }
-            ui.add_space(6.0);
-
-            if dialog.data.is_empty() {
-                ui.label(RichText::new(format!("No saved files were found for {name}.")).weak());
-            } else {
-                if dialog.plugins {
-                    ui.checkbox(
-                        &mut dialog.delete_data,
-                        "Also delete my presets and saved files",
-                    );
+                } else {
+                    ui.heading(format!("Delete saved files for {name}?"));
+                    ui.label(format!(
+                        "The {name} plug-ins aren't installed, but they left files."
+                    ));
                 }
-                ui.label(
-                    RichText::new(
-                        "Your own presets, settings, drum kits, grooves and recorded audio \
+                ui.add_space(6.0);
+
+                if dialog.data.is_empty() {
+                    ui.label(
+                        RichText::new(format!("No saved files were found for {name}.")).weak(),
+                    );
+                } else {
+                    if dialog.plugins {
+                        ui.checkbox(
+                            &mut dialog.delete_data,
+                            "Also delete my presets and saved files",
+                        );
+                    }
+                    ui.label(
+                        RichText::new(
+                            "Your own presets, settings, drum kits, grooves and recorded audio \
                          that the plug-ins saved, in:",
-                    )
-                    .weak()
-                    .small(),
-                );
-                for (dir, size) in &dialog.data {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(format!("{}  ({})", dir.display(), human_size(*size)))
+                        )
+                        .weak()
+                        .small(),
+                    );
+                    for (dir, size) in &dialog.data {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{}  ({})",
+                                    dir.display(),
+                                    human_size(*size)
+                                ))
                                 .monospace()
                                 .small(),
-                        );
-                        if ui.small_button("Open").clicked() {
-                            actions.push(UiAction::Open(dir.clone()));
-                        }
-                    });
-                }
-                if dialog.delete_data {
-                    ui.label(
+                            );
+                            if ui.small_button("Open").clicked() {
+                                actions.push(UiAction::Open(dir.clone()));
+                            }
+                        });
+                    }
+                    if dialog.delete_data {
+                        ui.label(
                         RichText::new(
                             "These files can't be recovered. Projects that use your own presets \
                              or recordings from these plug-ins may not load as they did. Copy \
@@ -1127,44 +1197,48 @@ impl InstallerApp {
                         )
                         .color(ui.visuals().warn_fg_color),
                     );
-                } else if dialog.plugins {
-                    ui.label(
-                        RichText::new(
-                            "Leave this off to keep them, for example when you're moving the \
+                    } else if dialog.plugins {
+                        ui.label(
+                            RichText::new(
+                                "Leave this off to keep them, for example when you're moving the \
                              plug-ins to another folder: they'll still be there after you \
                              install again.",
-                        )
-                        .weak()
-                        .small(),
-                    );
+                            )
+                            .weak()
+                            .small(),
+                        );
+                    }
                 }
-            }
 
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                let label = match (dialog.plugins, dialog.delete_data) {
-                    (true, false) => "Uninstall",
-                    (true, true) => "Uninstall and delete files",
-                    (false, _) => "Delete files",
-                };
-                let can = dialog.plugins || !dialog.data.is_empty();
-                if ui.add_enabled(can, egui::Button::new(label)).clicked() {
-                    actions.push(UiAction::RemoveConfirmed(Action::Uninstall {
-                        id: dialog.id.clone(),
-                        data: dialog.delete_data && !dialog.data.is_empty(),
-                    }));
-                }
-                if ui.button("Cancel").clicked() {
-                    actions.push(UiAction::RemoveCancelled);
-                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let label = match (dialog.plugins, dialog.delete_data) {
+                        (true, false) => "Uninstall",
+                        (true, true) => "Uninstall and delete files",
+                        (false, _) => "Delete files",
+                    };
+                    let can = dialog.plugins || !dialog.data.is_empty();
+                    if ui.add_enabled(can, egui::Button::new(label)).clicked() {
+                        actions.push(UiAction::RemoveConfirmed(Action::Uninstall {
+                            id: dialog.id.clone(),
+                            data: dialog.delete_data && !dialog.data.is_empty(),
+                        }));
+                    }
+                    if ui.button("Cancel").clicked() {
+                        actions.push(UiAction::RemoveCancelled);
+                    }
+                });
             });
-        });
         if modal.should_close() {
             actions.push(UiAction::RemoveCancelled);
         }
     }
 
     fn modals(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>) {
+        self.install_dialog(ctx, actions);
+        if self.install_confirm.is_some() {
+            return;
+        }
         self.setup_dialog(ctx, actions);
         self.remove_dialog(ctx, actions);
         let Some((action, running)) = self.confirm.clone() else {
@@ -1174,23 +1248,27 @@ impl InstallerApp {
             Action::Install(_) => "Install",
             Action::Uninstall { .. } => "Uninstall",
         };
-        let modal = egui::Modal::new(egui::Id::unique("daw-confirm")).show(ctx, |ui| {
-            ui.set_max_width(380.0);
-            ui.heading(format!("{} running", join_running(&running)));
-            ui.label(
-                "Plugins that are loaded in a DAW can't be replaced, and the DAW won't see new \
+        let pal = Palette::for_dark(ctx.theme() == egui::Theme::Dark);
+        let modal = egui::Modal::new(egui::Id::unique("daw-confirm"))
+            .frame(ui::modal_frame(&pal))
+            .backdrop_color(ui::modal_backdrop(&pal))
+            .show(ctx, |ui| {
+                ui.set_max_width(380.0);
+                ui.heading(format!("{} running", join_running(&running)));
+                ui.label(
+                    "Plugins that are loaded in a DAW can't be replaced, and the DAW won't see new \
                  plugins until it rescans. Close the DAW first if you can.",
-            );
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button(format!("{what} anyway")).clicked() {
-                    actions.push(UiAction::Confirmed(action.clone()));
-                }
-                if ui.button("Cancel").clicked() {
-                    actions.push(UiAction::CancelConfirm);
-                }
+                );
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button(format!("{what} anyway")).clicked() {
+                        actions.push(UiAction::Confirmed(action.clone()));
+                    }
+                    if ui.button("Cancel").clicked() {
+                        actions.push(UiAction::CancelConfirm);
+                    }
+                });
             });
-        });
         if modal.should_close() {
             actions.push(UiAction::CancelConfirm);
         }
@@ -1200,6 +1278,8 @@ impl InstallerApp {
 /// Things the UI asked for, applied after drawing (to keep borrows simple).
 enum UiAction {
     Run(Action),
+    InstallConfirmed(Action),
+    InstallCancelled,
     SetTheme(ThemeMode),
     ConfirmRemove(String),
     Confirmed(Action),
@@ -1257,6 +1337,7 @@ impl eframe::App for InstallerApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.previews.poll(ctx);
         self.handle_messages(ctx);
+        self.fit_window_zoom(ctx);
         self.capture_if_requested(ctx);
         // Files can be added or removed by hand while the window is in the background. Refresh
         // the scan when the user comes back instead of walking the plug-in folders every frame.
@@ -1282,7 +1363,21 @@ impl eframe::App for InstallerApp {
         }
         for a in actions {
             match a {
-                UiAction::Run(action) => self.request(action, &ctx),
+                UiAction::Run(action) => match action {
+                    Action::Install(_) => {
+                        self.install_confirm = Some(action);
+                        ctx.request_repaint();
+                    }
+                    action => self.request(action, &ctx),
+                },
+                UiAction::InstallConfirmed(action) => {
+                    self.install_confirm = None;
+                    self.request(action, &ctx);
+                }
+                UiAction::InstallCancelled => {
+                    self.install_confirm = None;
+                    ctx.request_repaint();
+                }
                 UiAction::SetTheme(mode) => self.set_theme(&ctx, mode),
                 UiAction::ConfirmRemove(id) => self.open_remove(id),
                 UiAction::RemoveConfirmed(action) => {

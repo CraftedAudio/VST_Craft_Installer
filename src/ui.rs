@@ -754,6 +754,40 @@ pub fn rule(ui: &mut Ui, color: Color32) {
     ui.painter().rect_filled(rect, 0.0, color);
 }
 
+/// The raised surface shared by the app's confirmation dialogs.
+pub fn modal_frame(pal: &Palette) -> egui::Frame {
+    egui::Frame::new()
+        .fill(pal.surface)
+        .stroke(Stroke::new(1.0, pal.line_strong))
+        .corner_radius(CornerRadius::same(18))
+        .inner_margin(Margin::same(26))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 18],
+            blur: 48,
+            spread: 0,
+            color: Color32::from_black_alpha(if pal.dark { 135 } else { 55 }),
+        })
+}
+
+/// The dimming layer behind a modal.
+pub fn modal_backdrop(pal: &Palette) -> Color32 {
+    Color32::from_black_alpha(if pal.dark { 150 } else { 96 })
+}
+
+/// Zoom that fits the 1400×860 design to a client size (0.78× to 2.0×).
+///
+/// The launch path starts maximized, so this uses the real client size rather than the monitor
+/// size (which includes the taskbar and window chrome). Smaller displays scale down to fit;
+/// larger ones scale up so the interface does not sit small in a large window.
+pub fn fit_zoom(client_size: V2) -> f32 {
+    if client_size.x <= 0.0 || client_size.y <= 0.0 {
+        return 1.0;
+    }
+    (client_size.x / 1400.0)
+        .min(client_size.y / 860.0)
+        .clamp(0.78, 2.0)
+}
+
 /// A small dot + text line for suite metadata inside a manually painted row.
 pub fn paint_meta_dot_text(
     painter: &Painter,
@@ -867,5 +901,17 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn initial_zoom_only_shrinks_what_does_not_fit() {
+        assert_eq!(fit_zoom(V2::ZERO), 1.0);
+        assert_eq!(fit_zoom(V2::new(1400.0, 860.0)), 1.0);
+        assert!((fit_zoom(V2::new(1920.0, 1040.0)) - 1040.0 / 860.0).abs() < 0.0001);
+        let fit = fit_zoom(V2::new(1280.0, 680.0));
+        assert!((fit - 680.0 / 860.0).abs() < 0.0001);
+        assert!((680.0 / fit - 860.0).abs() < 0.001);
+        assert_eq!(fit_zoom(V2::new(300.0, 300.0)), 0.78);
+        assert_eq!(fit_zoom(V2::new(7680.0, 4320.0)), 2.0);
     }
 }

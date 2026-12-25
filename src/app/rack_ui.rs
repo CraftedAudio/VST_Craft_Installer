@@ -148,7 +148,7 @@ impl InstallerApp {
             }
             ui.vertical(|ui| {
                 ui.add_space(1.0);
-                ui.label(ui::text("VST_Craft", 16.0, Weight::Semibold, pal.text));
+                ui.label(ui::text("VSTCraft", 16.0, Weight::Semibold, pal.text));
                 ui.add(egui::Label::new(ui::tracked(
                     "INSTALLER",
                     11.2,
@@ -977,6 +977,7 @@ impl InstallerApp {
                                 .font(Weight::Regular.font(12.5))
                                 .text_color(pal.text)
                                 .hint_text(hint)
+                                .align(egui::Align2::LEFT_CENTER)
                                 .desired_width(width),
                         );
                         if has_query {
@@ -1656,6 +1657,353 @@ impl InstallerApp {
                     });
             });
     }
+
+    /// The explicit "are you sure?" step for every install, update and reinstall action.
+    pub(super) fn install_dialog(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>) {
+        let Some(action) = self.install_confirm.clone() else {
+            return;
+        };
+        let Action::Install(ids) = &action else {
+            self.install_confirm = None;
+            return;
+        };
+        let Some(catalog) = self.catalog.clone() else {
+            self.install_confirm = None;
+            return;
+        };
+        let suites: Vec<Suite> = ids
+            .iter()
+            .filter_map(|id| catalog.suite(id).cloned())
+            .collect();
+        if suites.is_empty() || suites.len() != ids.len() {
+            self.install_confirm = None;
+            return;
+        }
+        let statuses: Vec<SuiteStatus> = suites
+            .iter()
+            .map(|suite| {
+                self.status_of(&suite.id)
+                    .unwrap_or(SuiteStatus::Unavailable)
+            })
+            .collect();
+        let verb = install_verb(&statuses);
+        let platform = Platform::current();
+        let mut plugin_count = 0usize;
+        let mut guide_count = 0usize;
+        let mut download_size = 0u64;
+        let mut formats: Vec<String> = Vec::new();
+        for suite in &suites {
+            plugin_count += suite.plugins_for(platform).count();
+            guide_count += suite.guides.len();
+            download_size += suite.download_for(platform).map_or(0, |file| file.size);
+            formats.extend(
+                suite
+                    .plugins_for(platform)
+                    .flat_map(|plugin| plugin.formats.iter())
+                    .map(|format| format.to_uppercase()),
+            );
+        }
+        formats.sort_by_key(|format| match format.as_str() {
+            "VST3" => 0,
+            "CLAP" => 1,
+            _ => 2,
+        });
+        formats.dedup();
+        let mut facts = vec![plural(plugin_count, "plug-in", "plug-ins")];
+        if !formats.is_empty() {
+            facts.push(formats.join(" + "));
+        }
+        if guide_count > 0 {
+            facts.push(plural(guide_count, "PDF guide", "PDF guides"));
+        }
+        if download_size > 0 {
+            facts.push(format!("{} download", human_size(download_size)));
+        }
+
+        let who = if suites.len() == 1 {
+            suites[0].name.clone()
+        } else {
+            format!("{} suites", suites.len())
+        };
+        let tag = &catalog.manifest.tag;
+        let platform_label = platform.label();
+        let description = match verb {
+            InstallVerb::Install => format!("This installs {who} from {tag} for {platform_label}."),
+            InstallVerb::Update => format!(
+                "This updates {who} to {tag} for {platform_label}. Existing plug-ins are replaced; \
+                 your presets and saved files stay."
+            ),
+            InstallVerb::Reinstall => format!(
+                "This reinstalls {who} from {tag} for {platform_label}. Existing plug-ins are \
+                 replaced; your presets and saved files stay."
+            ),
+        };
+        let details = facts.join(" · ");
+
+        let title = install_heading(verb, &suites);
+        let confirm_label = install_confirm_label(verb, &suites);
+        let dark = ctx.theme() == egui::Theme::Dark;
+        let pal = Palette::for_dark(dark);
+        let emblems: Vec<Option<egui::TextureHandle>> = suites
+            .iter()
+            .map(|suite| {
+                self.emblems
+                    .get(&(suite.id.clone(), dark))
+                    .and_then(Clone::clone)
+            })
+            .collect();
+        let custom_folders = match (self.new_dirs(), &self.standard_dirs) {
+            (Some(dirs), Ok(standard)) => dirs != *standard,
+            _ => false,
+        };
+        let location = if custom_folders {
+            "Installs to the custom VST3, CLAP and user-guide folders you selected."
+        } else {
+            "Installs to your standard VST3, CLAP and user-guide folders."
+        };
+
+        let modal = egui::Modal::new(egui::Id::unique("install-confirm"))
+            .frame(ui::modal_frame(&pal))
+            .backdrop_color(ui::modal_backdrop(&pal))
+            .show(ctx, |ui| {
+                ui.set_width(540.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
+
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 14.0;
+                    let (tile, _) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::hover());
+                    let painter = ui.painter();
+                    painter.rect_filled(tile, CornerRadius::same(12), pal.accent_soft);
+                    painter.rect_stroke(
+                        tile,
+                        CornerRadius::same(12),
+                        Stroke::new(1.0, pal.accent_border),
+                        StrokeKind::Inside,
+                    );
+                    ui::paint_icon(painter, tile.shrink(13.0), Icon::Download, pal.accent_text);
+
+                    ui.vertical(|ui| {
+                        ui.add_space(1.0);
+                        ui.add(Label::new(ui::tracked(
+                            verb.eyebrow(),
+                            10.5,
+                            Weight::Semibold,
+                            pal.accent_text,
+                            1.1,
+                        )));
+                        ui.add_space(3.0);
+                        ui.add(Label::new(ui::text(
+                            title.clone(),
+                            24.0,
+                            Weight::Semibold,
+                            pal.text,
+                        )));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
+                        let close =
+                            ui::icon_button(ui, &pal, Icon::Close, true, "Close install prompt");
+                        if ui::clicked(ui, &close) {
+                            actions.push(UiAction::InstallCancelled);
+                        }
+                    });
+                });
+                ui.add_space(15.0);
+                ui.add(
+                    Label::new(ui::text(description, 14.0, Weight::Regular, pal.text_muted)).wrap(),
+                );
+                ui.add_space(6.0);
+                ui.add(Label::new(ui::text(details, 13.0, Weight::Regular, pal.text_muted)).wrap());
+                ui.add_space(16.0);
+
+                egui::Frame::new()
+                    .fill(pal.bg)
+                    .stroke(Stroke::new(1.0, pal.line))
+                    .corner_radius(CornerRadius::same(12))
+                    .inner_margin(Margin::symmetric(12, 8))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        for (index, (suite, emblem)) in
+                            suites.iter().zip(emblems.iter()).enumerate()
+                        {
+                            if index > 0 {
+                                ui.add_space(4.0);
+                                ui::rule(ui, pal.line);
+                                ui.add_space(4.0);
+                            }
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 10.0;
+                                let (rect, _) =
+                                    ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
+                                if let Some(texture) = emblem {
+                                    let size = texture.size_vec2()
+                                        * (30.0 / texture.size_vec2().x.max(1.0));
+                                    egui::Image::from_texture((texture.id(), size))
+                                        .fit_to_exact_size(Vec2::splat(30.0))
+                                        .corner_radius(7.0)
+                                        .paint_at(ui, rect);
+                                } else {
+                                    let painter = ui.painter();
+                                    painter.rect_filled(
+                                        rect,
+                                        CornerRadius::same(7),
+                                        pal.surface_hover,
+                                    );
+                                    painter.text(
+                                        rect.center(),
+                                        Align2::CENTER_CENTER,
+                                        suite.name.chars().next().unwrap_or('?'),
+                                        Weight::Semibold.font(13.0),
+                                        pal.text,
+                                    );
+                                }
+                                ui.label(ui::text(
+                                    suite.name.clone(),
+                                    13.0,
+                                    Weight::Semibold,
+                                    pal.text,
+                                ));
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    let count = suite.plugins_for(platform).count();
+                                    ui.label(ui::text(
+                                        plural(count, "plug-in", "plug-ins"),
+                                        11.5,
+                                        Weight::Regular,
+                                        pal.text_faint,
+                                    ));
+                                });
+                            });
+                        }
+                    });
+
+                ui.add_space(13.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                    ui::paint_icon(ui.painter(), rect, Icon::Folder, pal.text_faint);
+                    ui.add(
+                        Label::new(ui::text(location, 12.0, Weight::Regular, pal.text_muted))
+                            .wrap(),
+                    );
+                });
+                ui.add_space(5.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                    ui::paint_led(ui.painter(), rect.center(), pal.green, pal.green_halo, 2.5);
+                    ui.label(ui::text(
+                        "Downloads are SHA-256 verified before anything is installed.",
+                        12.0,
+                        Weight::Regular,
+                        pal.text_muted,
+                    ));
+                });
+
+                ui.add_space(20.0);
+                ui::rule(ui, pal.line);
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    ui.label(ui::text(
+                        "Nothing downloads until you confirm.",
+                        12.0,
+                        Weight::Regular,
+                        pal.text_faint,
+                    ));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let confirm = ui::button(
+                            ui,
+                            &pal,
+                            &confirm_label,
+                            Some(Icon::Download),
+                            ButtonKind::Primary,
+                            true,
+                        );
+                        if ui::clicked(ui, &confirm) {
+                            actions.push(UiAction::InstallConfirmed(action.clone()));
+                        }
+                        ui.add_space(7.0);
+                        let cancel = ui::button(ui, &pal, "Cancel", None, ButtonKind::Ghost, true);
+                        if ui::clicked(ui, &cancel) {
+                            actions.push(UiAction::InstallCancelled);
+                        }
+                    });
+                });
+            });
+        if modal.should_close() {
+            actions.push(UiAction::InstallCancelled);
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InstallVerb {
+    Install,
+    Update,
+    Reinstall,
+}
+
+impl InstallVerb {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Install => "Install",
+            Self::Update => "Update",
+            Self::Reinstall => "Reinstall",
+        }
+    }
+
+    fn eyebrow(self) -> &'static str {
+        match self {
+            Self::Install => "CONFIRM INSTALL",
+            Self::Update => "CONFIRM UPDATE",
+            Self::Reinstall => "CONFIRM REINSTALL",
+        }
+    }
+}
+
+fn install_verb(statuses: &[SuiteStatus]) -> InstallVerb {
+    if statuses.is_empty() {
+        return InstallVerb::Install;
+    }
+    if statuses
+        .iter()
+        .all(|status| matches!(status, SuiteStatus::UpToDate { .. }))
+    {
+        return InstallVerb::Reinstall;
+    }
+    if statuses
+        .iter()
+        .all(|status| matches!(status, SuiteStatus::UpdateAvailable { .. }))
+    {
+        return InstallVerb::Update;
+    }
+    if statuses.len() > 1
+        && statuses.iter().all(|status| {
+            matches!(
+                status,
+                SuiteStatus::UpdateAvailable { .. }
+                    | SuiteStatus::FoundOnDisk
+                    | SuiteStatus::Missing { .. }
+            )
+        })
+    {
+        return InstallVerb::Update;
+    }
+    InstallVerb::Install
+}
+
+fn install_heading(verb: InstallVerb, suites: &[Suite]) -> String {
+    if suites.len() == 1 {
+        format!("{} {}?", verb.word(), suites[0].name)
+    } else {
+        format!("{} {} suites?", verb.word(), suites.len())
+    }
+}
+
+fn install_confirm_label(verb: InstallVerb, suites: &[Suite]) -> String {
+    if suites.len() == 1 {
+        format!("{} {}", verb.word(), suites[0].name)
+    } else {
+        format!("{} {} suites", verb.word(), suites.len())
+    }
 }
 
 fn build_buttons(
@@ -1804,9 +2152,11 @@ mod tests {
             self_update: None,
             self_update_error: None,
             scan: ScanResult::default(),
+            fit_window_zoom: false,
             scan_generation: 0,
             scanning: false,
             job: None,
+            install_confirm: None,
             confirm: None,
             remove: None,
             setup: None,
@@ -1840,9 +2190,19 @@ mod tests {
                     app.previews.poll(ui.ctx());
                     let mut actions = Vec::new();
                     let _ = app.rack_ui(ui, &mut actions);
+                    app.modals(ui.ctx(), &mut actions);
                     for action in actions {
-                        if let UiAction::SetTheme(mode) = action {
-                            app.set_theme(ui.ctx(), mode);
+                        match action {
+                            UiAction::SetTheme(mode) => app.set_theme(ui.ctx(), mode),
+                            UiAction::Run(action) if matches!(action, Action::Install(_)) => {
+                                app.install_confirm = Some(action);
+                                ui.ctx().request_repaint();
+                            }
+                            UiAction::InstallConfirmed(_) | UiAction::InstallCancelled => {
+                                app.install_confirm = None;
+                                ui.ctx().request_repaint();
+                            }
+                            _ => {}
                         }
                     }
                 },
@@ -1993,6 +2353,56 @@ mod tests {
     }
 
     #[test]
+    fn install_actions_open_a_confirmation_before_starting_any_job() {
+        let mut harness = harness(test_app());
+        harness.run();
+        assert!(harness.state().job.is_none());
+
+        harness
+            .get_by_role_and_label(Role::Button, "Install all new")
+            .click();
+        harness.run();
+        assert!(matches!(
+            &harness.state().install_confirm,
+            Some(Action::Install(ids)) if ids.len() == 6 && ids.iter().any(|id| id == "breakers")
+        ));
+        assert!(harness.state().job.is_none());
+        assert!(harness.state().confirm.is_none());
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Button, "Install 6 suites")
+                .is_some()
+        );
+
+        harness.key_press(Key::Escape);
+        harness.run();
+        assert!(harness.state().install_confirm.is_none());
+        assert!(harness.state().job.is_none());
+
+        harness
+            .get_by_role_and_label(Role::Button, "Install suite")
+            .click();
+        harness.run();
+        assert!(matches!(
+            &harness.state().install_confirm,
+            Some(Action::Install(ids)) if ids == &vec!["breakers".to_owned()]
+        ));
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Button, "Install Breakers Audio")
+                .is_some()
+        );
+        assert!(harness.state().job.is_none());
+
+        harness
+            .get_by_role_and_label(Role::Button, "Cancel")
+            .click();
+        harness.run();
+        assert!(harness.state().install_confirm.is_none());
+        assert!(harness.state().job.is_none());
+    }
+
+    #[test]
     fn theme_and_install_controls_emit_the_existing_actions() {
         struct ActionState {
             app: InstallerApp,
@@ -2011,9 +2421,19 @@ mod tests {
                     state.app.previews.poll(ui.ctx());
                     let mut frame_actions = Vec::new();
                     let _ = state.app.rack_ui(ui, &mut frame_actions);
+                    state.app.modals(ui.ctx(), &mut frame_actions);
                     for action in frame_actions {
-                        if let UiAction::SetTheme(mode) = &action {
-                            state.app.set_theme(ui.ctx(), *mode);
+                        match &action {
+                            UiAction::SetTheme(mode) => state.app.set_theme(ui.ctx(), *mode),
+                            UiAction::Run(action @ Action::Install(_)) => {
+                                state.app.install_confirm = Some(action.clone());
+                                ui.ctx().request_repaint();
+                            }
+                            UiAction::InstallConfirmed(_) | UiAction::InstallCancelled => {
+                                state.app.install_confirm = None;
+                                ui.ctx().request_repaint();
+                            }
+                            _ => {}
                         }
                         state.actions.push(action);
                     }
@@ -2035,6 +2455,18 @@ mod tests {
                     if ids.len() == 6 && ids.iter().any(|id| id == "breakers")
             )
         }));
+        harness
+            .get_by_role_and_label(Role::Button, "Install 6 suites")
+            .click();
+        harness.run();
+        assert!(harness.state().actions.iter().any(|action| {
+            matches!(
+                action,
+                UiAction::InstallConfirmed(Action::Install(ids))
+                    if ids.len() == 6 && ids.iter().any(|id| id == "breakers")
+            )
+        }));
+        assert!(harness.state().app.install_confirm.is_none());
 
         harness
             .get_by_role_and_label(Role::Button, "Switch to light theme")
