@@ -31,11 +31,12 @@ fn main() -> anyhow::Result<()> {
     }
     vst_craft_installer::setup::on_start();
 
+    let (width, height) = window_size();
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title(APP_NAME)
-            .with_inner_size([760.0, 640.0])
-            .with_min_inner_size([520.0, 400.0])
+            .with_inner_size([width, height])
+            .with_min_inner_size([1040.0, 680.0])
             .with_icon(window_icon()),
         ..Default::default()
     };
@@ -45,6 +46,21 @@ fn main() -> anyhow::Result<()> {
         Box::new(|cc| Ok(Box::new(app::InstallerApp::new(cc)))),
     )
     .map_err(|e| anyhow::anyhow!("Could not open the window: {e}"))
+}
+
+/// The desktop composition is designed for 1400×860. `VST_CRAFT_UI_SIZE=1120x720` makes it
+/// possible to review the compact layout without changing the normal launch size.
+fn window_size() -> (f32, f32) {
+    let Some(value) = std::env::var("VST_CRAFT_UI_SIZE").ok() else {
+        return (1400.0, 860.0);
+    };
+    let Some((width, height)) = value.split_once('x') else {
+        return (1400.0, 860.0);
+    };
+    match (width.parse::<f32>(), height.parse::<f32>()) {
+        (Ok(width), Ok(height)) if width >= 1040.0 && height >= 680.0 => (width, height),
+        _ => (1400.0, 860.0),
+    }
 }
 
 /// The app icon (the waveform mark) for the title bar and taskbar.

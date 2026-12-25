@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
@@ -11,31 +12,40 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Color32, RichText};
 
 use vst_craft_installer::catalog::{self, Catalog, Progress, SuiteStatus};
-use vst_craft_installer::config::{APP_NAME, Config, VENDOR, VERSION};
+use vst_craft_installer::config::{APP_NAME, Config, VERSION};
 use vst_craft_installer::daw;
 use vst_craft_installer::github::Client;
 use vst_craft_installer::logos;
-use vst_craft_installer::manifest::Platform;
+use vst_craft_installer::manifest::{Platform, Plugin, Suite};
 use vst_craft_installer::paths::{FolderKind, InstallDirs, state_dir, suite_data_dirs};
+use vst_craft_installer::plugin_info;
+use vst_craft_installer::preview::PreviewCache;
 use vst_craft_installer::scan::{self, ScanResult};
 use vst_craft_installer::selfupdate::{self, Relaunch, Update};
 use vst_craft_installer::settings::{Settings, ThemeMode};
 use vst_craft_installer::setup::{self, Offer};
 use vst_craft_installer::state::InstalledState;
+use vst_craft_installer::ui::{self, ButtonKind, Icon, Palette, Weight};
+
+mod rack_ui;
 
 const DAW_POLL: Duration = Duration::from_secs(3);
 /// How long "Copy path" shows "Copied!" after a click.
 const COPIED_FOR: Duration = Duration::from_millis(1500);
 
-/// Logo height in the suite list (points), and the decoded height (pixels) so it stays sharp on
-/// high-DPI screens.
-const LOGO_HEIGHT: f32 = 44.0;
-const LOGO_PIXELS: u32 = 132;
+const EMBLEM_PIXELS: u32 = 156;
 
-/// Height of the VST_Craft banner at the top (points).
-const HEADER_HEIGHT: f32 = 64.0;
-/// Height of the Crafted Audio logo at the top right (points).
-const BRAND_HEIGHT: f32 = 40.0;
+/// The app icon in the side bar's brand lock-up.
+const APP_ICON_HEIGHT: f32 = 37.0;
+const APP_ICON_PIXELS: u32 = 148;
+
+/// Height of the Crafted Audio wordmark in the sidebar footer.
+const BRAND_HEIGHT: f32 = 25.0;
+
+/// Development screenshot hook: set `VST_CRAFT_UI_CAPTURE=<png path>` to write a client-area
+/// screenshot after the catalogue and selected preview are ready, then exit.
+static CAPTURE_STARTED: OnceLock<Instant> = OnceLock::new();
+static CAPTURE_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 enum Msg {
     Catalog(Result<Catalog, String>),
@@ -110,12 +120,28 @@ pub struct InstallerApp {
     /// The offer to install this copy (Windows) or move it to Applications (macOS).
     setup: Option<SetupDialog>,
     log: Vec<(bool, String)>,
-    /// Logo textures by (suite id, dark theme); `None` when the suite has no logo.
-    logos: HashMap<(String, bool), Option<egui::TextureHandle>>,
-    /// The VST_Craft banner: the app's own logo.
-    vst_craft: Option<egui::TextureHandle>,
+    /// Emblem textures by (suite id, dark theme); `None` when the suite has no emblem.
+    emblems: HashMap<(String, bool), Option<egui::TextureHandle>>,
+    /// The app icon in the side bar's brand lock-up.
+    app_icon: Option<egui::TextureHandle>,
     /// The Crafted Audio logo (the company brand), for the light (`[0]`) and dark (`[1]`) theme.
     crafted_audio: [Option<egui::TextureHandle>; 2],
+    /// The suite selected in the side bar.
+    selected_suite: Option<String>,
+    /// The plug-in selected for each suite, remembered when moving between suites.
+    selected_plugins: HashMap<String, String>,
+    /// The search text for the plug-in browser.
+    plugin_query: String,
+    /// Decoded interface previews, loaded on worker threads.
+    previews: PreviewCache,
+    /// Scroll the selected plug-in into view on the next rendered list.
+    scroll_plugin_into_view: bool,
+    /// Focus this plug-in's row after the list is rendered (search / keyboard navigation).
+    focus_plugin: Option<String>,
+    /// The search field had focus last frame; used to clear it when Escape also drops egui's focus.
+    search_was_focused: bool,
+    /// Whether the install-folder panel is expanded.
+    folders_open: bool,
 }
 
 /// Uploads a decoded logo as a texture.
@@ -129,7 +155,7 @@ fn texture(ctx: &egui::Context, name: &str, logo: logos::Logo) -> egui::TextureH
 
 impl InstallerApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        configure_ui(&cc.egui_ctx);
+        ui::configure(&cc.egui_ctx);
         let config = Config::from_env();
         let client = Client::new(config.token.clone());
         let (tx, rx) = channel();
@@ -164,12 +190,12 @@ impl InstallerApp {
                 error: None,
             }),
             log: Vec::new(),
-            logos: HashMap::new(),
-            vst_craft: logos::decode_vst_craft((HEADER_HEIGHT * 3.0) as u32)
-                .map(|logo| texture(&cc.egui_ctx, "vst-craft", logo)),
+            emblems: HashMap::new(),
+            app_icon: logos::decode_plain(logos::APP_ICON_PNG, APP_ICON_PIXELS)
+                .map(|logo| texture(&cc.egui_ctx, "app-icon", logo)),
             crafted_audio: [false, true].map(|dark| {
                 let png = logos::crafted_audio_png(dark);
-                let logo = logos::decode(png, (BRAND_HEIGHT * 3.0) as u32)?;
+                let logo = logos::decode(png, (BRAND_HEIGHT * 4.0) as u32)?;
                 let name = if dark {
                     "crafted-audio-dark"
                 } else {
@@ -177,6 +203,14 @@ impl InstallerApp {
                 };
                 Some(texture(&cc.egui_ctx, name, logo))
             }),
+            selected_suite: None,
+            selected_plugins: HashMap::new(),
+            plugin_query: String::new(),
+            previews: PreviewCache::new(),
+            scroll_plugin_into_view: false,
+            focus_plugin: None,
+            search_was_focused: false,
+            folders_open: false,
         };
         app.reload_state();
         if let Ok(dir) = &app.state_dir {
@@ -187,6 +221,18 @@ impl InstallerApp {
         }
         if let Some(theme) = app.settings.theme {
             cc.egui_ctx.set_theme(theme_preference(theme));
+        }
+        if let Ok(theme) = std::env::var("VST_CRAFT_UI_THEME") {
+            let mode = if theme.eq_ignore_ascii_case("light") {
+                Some(ThemeMode::Light)
+            } else if theme.eq_ignore_ascii_case("dark") {
+                Some(ThemeMode::Dark)
+            } else {
+                None
+            };
+            if let Some(mode) = mode {
+                cc.egui_ctx.set_theme(theme_preference(mode));
+            }
         }
         app.refresh(&cc.egui_ctx);
         app.start_daw_watch(&cc.egui_ctx);
@@ -382,6 +428,7 @@ impl InstallerApp {
                     match r {
                         Ok(c) => {
                             self.catalog = Some(c);
+                            self.ensure_selection();
                             self.start_scan(ctx);
                         }
                         Err(e) => self.load_error = Some(e),
@@ -439,6 +486,59 @@ impl InstallerApp {
                 }
             }
         }
+    }
+
+    fn capture_if_requested(&mut self, ctx: &egui::Context) {
+        let Ok(path) = std::env::var("VST_CRAFT_UI_CAPTURE") else {
+            return;
+        };
+        if self.catalog.is_none() || CAPTURE_REQUESTED.load(Ordering::Relaxed) {
+            return;
+        }
+        let started = CAPTURE_STARTED.get_or_init(Instant::now);
+        if started.elapsed() < Duration::from_millis(700) {
+            ctx.request_repaint_after(Duration::from_millis(100));
+            return;
+        }
+        if let Some(suite) = self.selected_suite.clone().and_then(|id| {
+            self.catalog
+                .as_ref()
+                .and_then(|catalog| catalog.suite(&id))
+                .cloned()
+        }) && let Some(plugin) = self.selected_plugins.get(&suite.id).cloned()
+            && let Some(info) = plugin_info::lookup(&suite.id, &plugin)
+            && self.previews.texture(&info.preview).is_none()
+            && self.previews.error(&info.preview).is_none()
+        {
+            ctx.request_repaint_after(Duration::from_millis(100));
+            return;
+        }
+
+        CAPTURE_REQUESTED.store(true, Ordering::Relaxed);
+        let destination = PathBuf::from(path);
+        ctx.request_screenshot(move |screenshot| {
+            let [width, height] = screenshot.size;
+            let pixels = screenshot.as_raw().to_vec();
+            let result = image::RgbaImage::from_raw(width as u32, height as u32, pixels)
+                .ok_or_else(|| "screenshot has an invalid size".to_owned())
+                .and_then(|image| {
+                    if let Some(parent) = destination.parent() {
+                        std::fs::create_dir_all(parent).map_err(|error| {
+                            format!("could not create {}: {error}", parent.display())
+                        })?;
+                    }
+                    image.save(&destination).map_err(|error| {
+                        format!("could not save {}: {error}", destination.display())
+                    })
+                });
+            let ok = result.is_ok();
+            match result {
+                Ok(()) => eprintln!("UI screenshot saved to {}", destination.display()),
+                Err(error) => eprintln!("UI screenshot failed: {error}"),
+            }
+            std::process::exit(if ok { 0 } else { 1 });
+        });
+        ctx.request_repaint();
     }
 
     /// Runs an action, asking first if a DAW is running.
@@ -563,22 +663,161 @@ impl InstallerApp {
         });
     }
 
-    /// Decodes and uploads the logos for the current theme the first time they're needed.
-    fn load_logos(&mut self, ctx: &egui::Context, dark: bool) {
+    /// Decodes and uploads the suite emblems for the current theme the first time they're needed.
+    fn load_emblems(&mut self, ctx: &egui::Context, dark: bool) {
         let Some(catalog) = &self.catalog else { return };
         for suite in &catalog.manifest.suites {
-            self.logos
+            self.emblems
                 .entry((suite.id.clone(), dark))
                 .or_insert_with(|| {
-                    let logo = logos::decode(logos::png(&suite.id, dark)?, LOGO_PIXELS)?;
+                    let logo =
+                        logos::decode_plain(logos::emblem_png(&suite.id, dark)?, EMBLEM_PIXELS)?;
                     let image = egui::ColorImage::from_rgba_unmultiplied(
                         [logo.width as usize, logo.height as usize],
                         &logo.rgba,
                     );
-                    let name = format!("logo-{}-{}", suite.id, if dark { "dark" } else { "light" });
+                    let name = format!(
+                        "emblem-{}-{}",
+                        suite.id,
+                        if dark { "dark" } else { "light" }
+                    );
                     Some(ctx.load_texture(name, image, egui::TextureOptions::LINEAR))
                 });
         }
+    }
+
+    /// Keeps the selected suite and plug-in pointing at things that exist in the current release.
+    fn ensure_selection(&mut self) {
+        let Some(catalog) = self.catalog.as_ref() else {
+            self.selected_suite = None;
+            return;
+        };
+        if let Ok(requested) = std::env::var("VST_CRAFT_UI_SUITE")
+            && catalog.suite(requested.as_str()).is_some()
+        {
+            self.selected_suite = Some(requested);
+        }
+        let platform = Platform::current();
+        let suite_has_plugins = |suite: &Suite| suite.plugins_for(platform).next().is_some();
+        let current_ok = self
+            .selected_suite
+            .as_deref()
+            .and_then(|id| catalog.suite(id))
+            .filter(|suite| suite_has_plugins(suite));
+        let suite_id = current_ok
+            .map(|suite| suite.id.clone())
+            .or_else(|| {
+                catalog
+                    .manifest
+                    .suites
+                    .iter()
+                    .find(|suite| suite.id == "breakers" && suite_has_plugins(suite))
+                    .map(|suite| suite.id.clone())
+            })
+            .or_else(|| {
+                catalog
+                    .manifest
+                    .suites
+                    .iter()
+                    .find(|suite| suite_has_plugins(suite))
+                    .or_else(|| catalog.manifest.suites.first())
+                    .map(|suite| suite.id.clone())
+            });
+        self.selected_suite = suite_id.clone();
+
+        let Some(suite_id) = suite_id else {
+            return;
+        };
+        let names: Vec<String> = catalog
+            .suite(&suite_id)
+            .into_iter()
+            .flat_map(|suite| suite.plugins_for(platform))
+            .map(|plugin| plugin.name.clone())
+            .collect();
+        let chosen = self
+            .selected_plugins
+            .get(&suite_id)
+            .filter(|name| names.contains(name))
+            .cloned()
+            .or_else(|| {
+                plugin_info::default_plugin(&suite_id)
+                    .filter(|name| names.iter().any(|existing| existing == name))
+                    .map(str::to_owned)
+            })
+            .or_else(|| names.first().cloned());
+        if let Some(name) = chosen {
+            self.selected_plugins.insert(suite_id, name);
+        }
+        if let Ok(requested) = std::env::var("VST_CRAFT_UI_PLUGIN")
+            && let Some(suite_id) = self.selected_suite.clone()
+            && catalog
+                .suite(&suite_id)
+                .is_some_and(|suite| suite.plugins.iter().any(|plugin| plugin.name == requested))
+        {
+            self.selected_plugins.insert(suite_id, requested);
+        }
+    }
+
+    /// Changes the selected suite, clears the search and selects that suite's remembered plug-in.
+    fn select_suite(&mut self, suite_id: &str) {
+        if self.selected_suite.as_deref() == Some(suite_id) {
+            return;
+        }
+        self.selected_suite = Some(suite_id.to_owned());
+        self.plugin_query.clear();
+        self.focus_plugin = None;
+        self.ensure_selection();
+        self.scroll_plugin_into_view = true;
+    }
+
+    fn select_plugin(&mut self, suite_id: &str, name: &str, scroll: bool) {
+        if self.selected_plugins.get(suite_id).map(String::as_str) == Some(name) {
+            return;
+        }
+        self.selected_plugins
+            .insert(suite_id.to_owned(), name.to_owned());
+        if scroll {
+            self.scroll_plugin_into_view = true;
+        }
+    }
+
+    /// Plug-ins for this platform that match the current browser search.
+    fn visible_plugins<'a>(&self, suite: &'a Suite) -> Vec<&'a Plugin> {
+        let query = self.plugin_query.trim().to_lowercase();
+        let terms: Vec<&str> = query.split_whitespace().collect();
+        suite
+            .plugins_for(Platform::current())
+            .filter(|plugin| {
+                if terms.is_empty() {
+                    return true;
+                }
+                let info = plugin_info::lookup(&suite.id, &plugin.name);
+                let haystack = format!(
+                    "{} {} {} {}",
+                    plugin.name,
+                    plugin.series.as_deref().unwrap_or(""),
+                    info.map(|info| info.role.as_str()).unwrap_or(""),
+                    info.map(|info| info.description.as_str()).unwrap_or("")
+                )
+                .to_lowercase();
+                terms.iter().all(|term| haystack.contains(term))
+            })
+            .collect()
+    }
+
+    fn selected_plugin<'a>(&self, suite: &'a Suite) -> Option<&'a Plugin> {
+        let name = self.selected_plugins.get(&suite.id)?;
+        suite
+            .plugins_for(Platform::current())
+            .find(|plugin| &plugin.name == name)
+    }
+
+    fn selected_suite<'a>(&self, catalog: &'a Catalog) -> Option<&'a Suite> {
+        catalog
+            .manifest
+            .suites
+            .iter()
+            .find(|suite| Some(suite.id.as_str()) == self.selected_suite.as_deref())
     }
 
     fn status_of(&self, suite_id: &str) -> Option<SuiteStatus> {
@@ -594,66 +833,6 @@ impl InstallerApp {
     }
 
     // ---------------------------------------------------------------- drawing
-
-    fn top_bar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) -> Option<bool> {
-        let mut refresh = None;
-        ui.horizontal(|ui| {
-            // The app: VST_Craft banner + "Installer".
-            match &self.vst_craft {
-                Some(tex) => {
-                    let size = tex.size_vec2() * (HEADER_HEIGHT / tex.size_vec2().y);
-                    ui.add(egui::Image::from_texture((tex.id(), size)).fit_to_exact_size(size))
-                        .on_hover_text(APP_NAME);
-                    ui.vertical(|ui| {
-                        ui.add_space(8.0);
-                        ui.label(RichText::new("Installer").strong().size(18.0));
-                        ui.label(RichText::new(format!("v{VERSION}")).weak());
-                    });
-                }
-                None => {
-                    ui.heading(APP_NAME);
-                    ui.label(RichText::new(format!("v{VERSION}")).weak());
-                }
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // The company: Crafted Audio, top right.
-                if let Some(tex) = &self.crafted_audio[ui.visuals().dark_mode as usize] {
-                    let size = tex.size_vec2() * (BRAND_HEIGHT / tex.size_vec2().y);
-                    ui.add(
-                        egui::Image::from_texture((tex.id(), size))
-                            .fit_to_exact_size(size)
-                            .corner_radius(6),
-                    )
-                    .on_hover_text(format!("{APP_NAME} is made by {VENDOR}"));
-                    ui.add_space(8.0);
-                }
-                let enabled = !self.loading && self.job.is_none();
-                if ui
-                    .add_enabled(enabled, egui::Button::new("Check for updates"))
-                    .clicked()
-                {
-                    refresh = Some(true);
-                }
-                if self.loading || self.scanning {
-                    ui.spinner();
-                }
-                let dark = ui.visuals().dark_mode;
-                let (icon, next, tip) = if dark {
-                    ("☀️", ThemeMode::Light, "Switch to light theme")
-                } else {
-                    ("🌙", ThemeMode::Dark, "Switch to dark theme")
-                };
-                if ui
-                    .add(egui::Button::new(icon).min_size(egui::vec2(34.0, 26.0)))
-                    .on_hover_text(tip)
-                    .clicked()
-                {
-                    actions.push(UiAction::SetTheme(next));
-                }
-            });
-        });
-        refresh
-    }
 
     fn banners(&mut self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
         let info = ui.visuals().hyperlink_color;
@@ -730,388 +909,6 @@ impl InstallerApp {
             banner(ui, danger, |ui| {
                 ui.label(e);
             });
-        }
-    }
-
-    fn summary(&self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
-        let Some(catalog) = &self.catalog else { return };
-        let m = &catalog.manifest;
-        let date = m.date.split('T').next().unwrap_or(&m.date);
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(format!("Latest release: {} ({date})", m.tag)).strong());
-        });
-
-        let mut updates = Vec::new();
-        let mut new = Vec::new();
-        for s in &m.suites {
-            match self.status_of(&s.id) {
-                Some(st) if st.wants_install() => updates.push(s.id.clone()),
-                Some(SuiteStatus::NotInstalled) => new.push(s.id.clone()),
-                _ => {}
-            }
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.label(match (updates.len(), new.len()) {
-                (0, 0) => "Everything is up to date.".to_owned(),
-                (u, 0) => plural(u, "suite to update", "suites to update"),
-                (0, n) => plural(n, "new suite", "new suites"),
-                (u, n) => format!(
-                    "{} · {}",
-                    plural(u, "suite to update", "suites to update"),
-                    plural(n, "new suite", "new suites")
-                ),
-            });
-            let idle = self.job.is_none();
-            if !updates.is_empty() && ui.add_enabled(idle, primary_button("Update all")).clicked() {
-                actions.push(UiAction::Run(Action::Install(updates.clone())));
-            }
-            if !new.is_empty()
-                && ui
-                    .add_enabled(idle, primary_button("Install all new"))
-                    .clicked()
-            {
-                actions.push(UiAction::Run(Action::Install(new.clone())));
-            }
-        });
-    }
-
-    fn suite_list(&self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
-        let Some(catalog) = &self.catalog else {
-            if self.loading {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Reading the latest release…");
-                });
-            }
-            return;
-        };
-        let platform = Platform::current();
-        let idle = self.job.is_none();
-        let new_dirs = self.new_dirs();
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for suite in &catalog.manifest.suites {
-                    let Some(status) = self.status_of(&suite.id) else {
-                        continue;
-                    };
-                    card_frame(ui).show(ui, |ui| {
-                        // Suite entries use one half-point less than the rest of the window.
-                        shrink_suite_entry_fonts(ui);
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            let logo = self.logos.get(&(suite.id.clone(), ui.visuals().dark_mode));
-                            match logo.and_then(Option::as_ref) {
-                                Some(tex) => {
-                                    let size = tex.size_vec2() * (LOGO_HEIGHT / tex.size_vec2().y);
-                                    ui.add(
-                                        egui::Image::from_texture((tex.id(), size))
-                                            .fit_to_exact_size(size)
-                                            .corner_radius(4.0),
-                                    )
-                                    .on_hover_text(&suite.name);
-                                }
-                                None => {
-                                    ui.label(RichText::new(&suite.name).strong().size(15.5));
-                                }
-                            }
-                            let status_response = ui.label(
-                                RichText::new(status.label()).color(status_color(&status, ui)),
-                            );
-                            if status == SuiteStatus::FoundOnDisk {
-                                let found = self.scan.for_suite(&suite.id);
-                                if !found.is_empty() {
-                                    let mut tip = String::from("Found in:");
-                                    for plugin in found {
-                                        tip.push('\n');
-                                        tip.push_str(&plugin.path.display().to_string());
-                                    }
-                                    status_response.on_hover_text(tip);
-                                }
-                            }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    // Primary action first: in a right-to-left layout it ends up
-                                    // at the right edge, with Uninstall immediately to its left.
-                                    if status.can_install() {
-                                        let label = match status {
-                                            SuiteStatus::NotInstalled => "Install",
-                                            SuiteStatus::UpdateAvailable { .. } => "Update",
-                                            SuiteStatus::UpToDate { .. } => "Reinstall",
-                                            _ => "Install",
-                                        };
-                                        let primary = status.wants_install()
-                                            || matches!(status, SuiteStatus::NotInstalled);
-                                        let button = if primary {
-                                            primary_button(label)
-                                        } else {
-                                            egui::Button::new(label)
-                                        };
-                                        if ui.add_enabled(idle, button).clicked() {
-                                            actions.push(UiAction::Run(Action::Install(vec![
-                                                suite.id.clone(),
-                                            ])));
-                                        }
-                                    }
-                                    let has_saved_files =
-                                        suite_data_dirs(&suite.name).iter().any(|dir| dir.exists());
-                                    let can_uninstall = self.can_uninstall(&suite.id);
-                                    if ui
-                                        .add_enabled(
-                                            idle && can_uninstall,
-                                            egui::Button::new("Uninstall"),
-                                        )
-                                        .on_hover_text(
-                                            "Uninstall the plug-ins, and optionally your saved \
-                                             presets and files",
-                                        )
-                                        .clicked()
-                                    {
-                                        actions.push(UiAction::ConfirmRemove(suite.id.clone()));
-                                    }
-                                    // Saved files can outlive the plug-ins. Keep a separate way
-                                    // to clean them up without enabling Uninstall for a suite
-                                    // that isn't installed.
-                                    if !can_uninstall
-                                        && has_saved_files
-                                        && ui
-                                            .add_enabled(idle, egui::Button::new("Saved files…"))
-                                            .on_hover_text(
-                                                "Delete presets, settings and other files the \
-                                                 plug-ins saved",
-                                            )
-                                            .clicked()
-                                    {
-                                        actions.push(UiAction::ConfirmRemove(suite.id.clone()));
-                                    }
-                                    if let Some(inst) = self.installed.suites.get(&suite.id)
-                                        && let Some(new_dirs) = &new_dirs
-                                    {
-                                        let guides =
-                                            inst.dirs_or(new_dirs).guides.join(&suite.name);
-                                        if guides.is_dir() && ui.button("User guides").clicked() {
-                                            actions.push(UiAction::Open(guides));
-                                        }
-                                    }
-                                },
-                            );
-                        });
-                        if !suite.description.is_empty() {
-                            ui.label(&suite.description);
-                        }
-                        // Installed somewhere other than the folders for new installs: say where,
-                        // since updates go there.
-                        if let Some(inst_dirs) = self
-                            .installed
-                            .suites
-                            .get(&suite.id)
-                            .and_then(|i| i.dirs.as_ref())
-                            && new_dirs.as_ref() != Some(inst_dirs)
-                        {
-                            ui.label(
-                                RichText::new(format!(
-                                    "Installed in {} and {} (updates go there)",
-                                    inst_dirs.vst3.display(),
-                                    inst_dirs.clap.display()
-                                ))
-                                .weak()
-                                .small(),
-                            );
-                        }
-                        let plugins: Vec<&str> = suite
-                            .plugins_for(platform)
-                            .map(|p| p.name.as_str())
-                            .collect();
-                        let size = suite
-                            .download_for(platform)
-                            .map(|d| format!(" · {} download", human_size(d.size)))
-                            .unwrap_or_default();
-                        ui.collapsing(
-                            RichText::new(format!(
-                                "{}{size}",
-                                plural(plugins.len(), "plugin", "plugins")
-                            ))
-                            .weak(),
-                            |ui| {
-                                let mut series: Option<&str> = None;
-                                for p in suite.plugins_for(platform) {
-                                    if p.series.as_deref() != series {
-                                        series = p.series.as_deref();
-                                        if let Some(s) = series {
-                                            ui.label(RichText::new(s).strong());
-                                        }
-                                    }
-                                    ui.label(format!(
-                                        "  {}  ({})",
-                                        p.name,
-                                        p.formats.join(", ").to_uppercase()
-                                    ));
-                                }
-                            },
-                        );
-                    });
-                    ui.add_space(4.0);
-                }
-            });
-    }
-
-    fn bottom(&mut self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
-        if let Some(job) = &self.job {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(RichText::new(&job.title).strong());
-                ui.label(&job.step);
-                if ui.button("Cancel").clicked() {
-                    job.cancel.store(true, Ordering::Relaxed);
-                }
-            });
-            if let Some((done, total)) = job.downloaded {
-                let frac = if total > 0 {
-                    done as f32 / total as f32
-                } else {
-                    0.0
-                };
-                ui.add(egui::ProgressBar::new(frac).text(format!(
-                    "{} / {}",
-                    human_size(done),
-                    human_size(total)
-                )));
-            }
-        }
-        if !self.log.is_empty() {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Activity").weak());
-                if ui.small_button("Clear").clicked() {
-                    actions.push(UiAction::ClearLog);
-                }
-            });
-            egui::ScrollArea::vertical()
-                .max_height(90.0)
-                .stick_to_bottom(true)
-                .show(ui, |ui| {
-                    for (ok, line) in &self.log {
-                        let color = if *ok {
-                            ui.visuals().text_color()
-                        } else {
-                            ui.visuals().error_fg_color
-                        };
-                        ui.label(RichText::new(line).color(color));
-                    }
-                });
-        }
-        if let (Some(dirs), Ok(standard)) = (self.new_dirs(), &self.standard_dirs) {
-            let idle = self.job.is_none();
-            egui::CollapsingHeader::new(RichText::new("Install folders").strong())
-                .id_salt("install-folders")
-                .default_open(false)
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new(
-                            "New installs go to these folders. Installed suites are updated \
-                             where they already are.",
-                        )
-                        .weak()
-                        .small(),
-                    );
-                    egui::Grid::new("folders")
-                        .num_columns(3)
-                        .spacing([8.0, 2.0])
-                        .show(ui, |ui| {
-                            for kind in FolderKind::ALL {
-                                let dir = dirs.get(kind);
-                                let is_standard = dir == standard.get(kind);
-                                ui.label(kind.label());
-                                ui.label(RichText::new(dir.display().to_string()).monospace())
-                                    .on_hover_text(if is_standard {
-                                        "The standard folder"
-                                    } else {
-                                        "Your folder"
-                                    });
-                                ui.horizontal(|ui| {
-                                    if ui
-                                        .add_enabled(idle, egui::Button::new("Change…").small())
-                                        .on_hover_text("Pick another folder, or make a new one")
-                                        .clicked()
-                                    {
-                                        actions.push(UiAction::PickFolder(kind));
-                                    }
-                                    if dir.is_dir() && ui.small_button("Open").clicked() {
-                                        actions.push(UiAction::Open(dir.clone()));
-                                    }
-                                    let just_copied = self.copied.is_some_and(|(k, at)| {
-                                        k == kind && at.elapsed() < COPIED_FOR
-                                    });
-                                    let label = if just_copied { "Copied!" } else { "Copy path" };
-                                    if ui
-                                        .small_button(label)
-                                        .on_hover_text(
-                                            "Copy this folder's path, to paste into your DAW's \
-                                             plug-in folder settings",
-                                        )
-                                        .clicked()
-                                    {
-                                        actions.push(UiAction::CopyPath(kind, dir.clone()));
-                                    }
-                                    if !is_standard
-                                        && ui
-                                            .add_enabled(
-                                                idle,
-                                                egui::Button::new("Use default").small(),
-                                            )
-                                            .on_hover_text(standard.get(kind).display().to_string())
-                                            .clicked()
-                                    {
-                                        actions.push(UiAction::ResetFolder(kind));
-                                    }
-                                });
-                                ui.end_row();
-                            }
-                        });
-                    // Most DAWs only look in the standard plug-in folders, so a custom one needs
-                    // adding to the DAW; stress it when one is in use.
-                    let custom_plugins = [FolderKind::Vst3, FolderKind::Clap]
-                        .iter()
-                        .any(|&k| dirs.get(k) != standard.get(k));
-                    if custom_plugins {
-                        ui.add_space(2.0);
-                        ui.label(
-                            RichText::new(
-                                "You're using your own plug-in folder. Your DAW won't find these \
-                                 plug-ins until you add the folder to its plug-in locations \
-                                 (usually under Preferences or Plug-in Manager), using \"Copy path\" \
-                                 above, then rescan.",
-                            )
-                            .small()
-                            .color(ui.visuals().warn_fg_color),
-                        );
-                    }
-                    // Pro Tools loads only AAX, so point its users to a free VST3 host plugin.
-                    ui.add_space(2.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        ui.label(
-                            RichText::new(
-                                "Pro Tools loads only AAX plug-ins. To use these plug-ins there, \
-                                 load their VST3 versions inside a free host plug-in such as ",
-                            )
-                            .small()
-                            .weak(),
-                        );
-                        ui.hyperlink_to(
-                            RichText::new("Plugin Buddy").small(),
-                            "https://www.modalics.com/products/plugin-buddy-free",
-                        );
-                        ui.label(RichText::new(" (AAX, Windows and macOS).").small().weak());
-                    });
-                });
-        }
-        if let Some(e) = &self.self_update_error {
-            ui.label(
-                RichText::new(format!("Installer update check: {e}"))
-                    .weak()
-                    .small(),
-            );
         }
     }
 
@@ -1458,7 +1255,9 @@ fn dir_size(path: &Path) -> u64 {
 
 impl eframe::App for InstallerApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.previews.poll(ctx);
         self.handle_messages(ctx);
+        self.capture_if_requested(ctx);
         // Files can be added or removed by hand while the window is in the background. Refresh
         // the scan when the user comes back instead of walking the plug-in folders every frame.
         let refocused = ctx.input(|input| {
@@ -1475,28 +1274,10 @@ impl eframe::App for InstallerApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let mut actions = Vec::new();
-        self.load_logos(&ctx, ui.visuals().dark_mode);
-        let mut refresh = None;
-
-        egui::Panel::top("top").show(ui, |ui| {
-            ui.add_space(6.0);
-            refresh = self.top_bar(ui, &mut actions);
-            self.banners(ui, &mut actions);
-            ui.add_space(4.0);
-        });
-        egui::Panel::bottom("bottom").show(ui, |ui| {
-            ui.add_space(4.0);
-            self.bottom(ui, &mut actions);
-            ui.add_space(4.0);
-        });
-        egui::CentralPanel::default().show(ui, |ui| {
-            self.summary(ui, &mut actions);
-            ui.separator();
-            self.suite_list(ui, &mut actions);
-        });
+        let refresh = self.rack_ui(ui, &mut actions);
         self.modals(&ctx, &mut actions);
 
-        if refresh.is_some() {
+        if refresh {
             self.refresh(&ctx);
         }
         for a in actions {
@@ -1558,147 +1339,11 @@ impl eframe::App for InstallerApp {
     }
 }
 
-/// Installs the bundled UI typeface and the app's compact, theme-aware visual style.
-fn configure_ui(ctx: &egui::Context) {
-    let mut fonts = egui::FontDefinitions::default();
-    let mut inter =
-        egui::FontData::from_static(include_bytes!("../assets/fonts/InterVariable.ttf"));
-    // Inter is a variable font in 0.37's rasterizer. A slightly heavier body weight reads better
-    // at small sizes than the default 400, while optical size 14 is tuned for UI text.
-    inter.tweak.coords =
-        egui::epaint::text::VariationCoords::new([(b"wght", 460.0), (b"opsz", 14.0)]);
-    fonts.font_data.insert("Inter".to_owned(), Arc::new(inter));
-    fonts
-        .families
-        .entry(egui::FontFamily::Proportional)
-        .or_default()
-        .insert(0, "Inter".to_owned());
-    ctx.set_fonts(fonts);
-
-    ctx.all_styles_mut(|style| {
-        style.spacing.item_spacing = egui::vec2(8.0, 6.0);
-        style.spacing.button_padding = egui::vec2(10.0, 4.0);
-        style.spacing.interact_size.y = 26.0;
-
-        let visuals = &mut style.visuals;
-        let radius = egui::CornerRadius::same(6);
-        for widget in [
-            &mut visuals.widgets.noninteractive,
-            &mut visuals.widgets.inactive,
-            &mut visuals.widgets.hovered,
-            &mut visuals.widgets.active,
-            &mut visuals.widgets.open,
-        ] {
-            widget.corner_radius = radius;
-        }
-        visuals.window_corner_radius = egui::CornerRadius::same(10);
-        visuals.menu_corner_radius = egui::CornerRadius::same(8);
-
-        let rgb = Color32::from_rgb;
-        if visuals.dark_mode {
-            visuals.panel_fill = rgb(21, 23, 28);
-            visuals.window_fill = rgb(28, 31, 38);
-            visuals.extreme_bg_color = rgb(15, 17, 21);
-            visuals.faint_bg_color = rgb(28, 31, 38);
-            visuals.window_stroke = egui::Stroke::new(1.0, rgb(51, 57, 68));
-            visuals.widgets.noninteractive.bg_fill = visuals.panel_fill;
-            visuals.widgets.noninteractive.weak_bg_fill = visuals.panel_fill;
-            visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, rgb(49, 55, 66));
-            visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, rgb(226, 229, 235));
-            visuals.widgets.inactive.weak_bg_fill = rgb(39, 43, 52);
-            visuals.widgets.inactive.bg_fill = rgb(49, 54, 65);
-            visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, rgb(226, 229, 235));
-            visuals.widgets.hovered.weak_bg_fill = rgb(49, 54, 65);
-            visuals.widgets.hovered.bg_fill = rgb(59, 66, 80);
-            visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, rgb(82, 91, 108));
-            visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.5, rgb(248, 249, 251));
-            visuals.widgets.active.weak_bg_fill = rgb(59, 66, 80);
-            visuals.widgets.active.bg_fill = rgb(68, 76, 92);
-            visuals.widgets.active.fg_stroke = egui::Stroke::new(2.0, Color32::WHITE);
-            visuals.widgets.open.weak_bg_fill = rgb(39, 43, 52);
-            visuals.widgets.open.bg_fill = rgb(21, 23, 28);
-            visuals.widgets.open.fg_stroke = egui::Stroke::new(1.0, rgb(226, 229, 235));
-            visuals.weak_text_color = Some(rgb(154, 161, 174));
-            visuals.hyperlink_color = rgb(112, 168, 255);
-            visuals.warn_fg_color = rgb(231, 176, 75);
-            visuals.error_fg_color = rgb(240, 122, 122);
-            visuals.selection.bg_fill = rgb(45, 95, 192);
-            visuals.selection.stroke = egui::Stroke::new(1.0, Color32::WHITE);
-        } else {
-            visuals.panel_fill = rgb(243, 245, 248);
-            visuals.window_fill = rgb(255, 255, 255);
-            visuals.extreme_bg_color = rgb(250, 251, 253);
-            visuals.faint_bg_color = rgb(255, 255, 255);
-            visuals.window_stroke = egui::Stroke::new(1.0, rgb(210, 216, 225));
-            visuals.widgets.noninteractive.bg_fill = visuals.panel_fill;
-            visuals.widgets.noninteractive.weak_bg_fill = visuals.panel_fill;
-            visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, rgb(213, 218, 226));
-            visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, rgb(30, 35, 43));
-            visuals.widgets.inactive.weak_bg_fill = rgb(235, 238, 243);
-            visuals.widgets.inactive.bg_fill = rgb(223, 228, 236);
-            visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, rgb(30, 35, 43));
-            visuals.widgets.hovered.weak_bg_fill = rgb(224, 229, 237);
-            visuals.widgets.hovered.bg_fill = rgb(213, 220, 231);
-            visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, rgb(152, 163, 180));
-            visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.5, rgb(16, 20, 26));
-            visuals.widgets.active.weak_bg_fill = rgb(206, 214, 226);
-            visuals.widgets.active.bg_fill = rgb(196, 206, 221);
-            visuals.widgets.active.fg_stroke = egui::Stroke::new(2.0, rgb(10, 13, 18));
-            visuals.widgets.open.weak_bg_fill = rgb(235, 238, 243);
-            visuals.widgets.open.bg_fill = rgb(255, 255, 255);
-            visuals.widgets.open.fg_stroke = egui::Stroke::new(1.0, rgb(30, 35, 43));
-            visuals.weak_text_color = Some(rgb(92, 101, 114));
-            visuals.hyperlink_color = rgb(29, 97, 206);
-            visuals.warn_fg_color = rgb(154, 90, 0);
-            visuals.error_fg_color = rgb(179, 48, 48);
-            visuals.selection.bg_fill = rgb(42, 112, 226);
-            visuals.selection.stroke = egui::Stroke::new(1.0, Color32::WHITE);
-        }
-    });
-}
-
-/// Makes text inside a suite card half a point smaller than the window's base styles.
-fn shrink_suite_entry_fonts(ui: &mut egui::Ui) {
-    let text_styles = &mut ui.style_mut().text_styles;
-    for text_style in [
-        egui::TextStyle::Body,
-        egui::TextStyle::Button,
-        egui::TextStyle::Small,
-    ] {
-        if let Some(font) = text_styles.get_mut(&text_style) {
-            font.size = (font.size - 0.5).max(1.0);
-        }
-    }
-}
-
-fn card_frame(ui: &egui::Ui) -> egui::Frame {
-    egui::Frame::new()
-        .fill(ui.visuals().faint_bg_color)
-        .stroke(egui::Stroke::new(
-            1.0,
-            ui.visuals().widgets.noninteractive.bg_stroke.color,
-        ))
-        .corner_radius(10.0)
-        .inner_margin(12.0)
-}
-
 fn theme_preference(mode: ThemeMode) -> egui::ThemePreference {
     match mode {
         ThemeMode::Light => egui::ThemePreference::Light,
         ThemeMode::Dark => egui::ThemePreference::Dark,
     }
-}
-
-/// The one high-emphasis action per row (install/update). White on `#2563EB` passes WCAG AA
-/// contrast in both themes.
-fn primary_button(label: &str) -> egui::Button<'static> {
-    egui::Button::new(
-        RichText::new(label.to_owned())
-            .strong()
-            .color(Color32::WHITE),
-    )
-    .fill(Color32::from_rgb(37, 99, 235))
-    .stroke(egui::Stroke::NONE)
 }
 
 fn banner(ui: &mut egui::Ui, color: Color32, add: impl FnOnce(&mut egui::Ui)) {
@@ -1712,24 +1357,6 @@ fn banner(ui: &mut egui::Ui, color: Color32, add: impl FnOnce(&mut egui::Ui)) {
             ui.horizontal_wrapped(add);
         });
     ui.add_space(4.0);
-}
-
-fn status_color(status: &SuiteStatus, ui: &egui::Ui) -> Color32 {
-    let dark = ui.visuals().dark_mode;
-    match status {
-        SuiteStatus::UpToDate { .. } => {
-            if dark {
-                Color32::from_rgb(99, 199, 122)
-            } else {
-                Color32::from_rgb(28, 116, 56)
-            }
-        }
-        SuiteStatus::UpdateAvailable { .. }
-        | SuiteStatus::Missing { .. }
-        | SuiteStatus::FoundOnDisk => ui.visuals().warn_fg_color,
-        SuiteStatus::NotInstalled => ui.visuals().hyperlink_color,
-        SuiteStatus::Unavailable => ui.visuals().weak_text_color(),
-    }
 }
 
 fn join_running(daws: &[String]) -> String {

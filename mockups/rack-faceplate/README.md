@@ -1,7 +1,9 @@
 # VST_Craft Installer — Rack faceplate concept
 
 A front-end design exploration for the installer: warmer, more authored, and still a
-straightforward task screen. This is **not** wired into the egui app.
+straightforward task screen. This was the visual reference for the egui implementation in
+[`src/app/rack_ui.rs`](../../src/app/rack_ui.rs); the HTML preview remains a quick, browser-only
+way to inspect the direction.
 
 ## Preview
 
@@ -39,17 +41,16 @@ Deep links open a specific state, for example `?suite=breakers&plugin=B-LUFS` or
 ## Assets
 
 - Suite logos and the Crafted Audio/VST_Craft marks come from the repository's
-  `assets/brand` and `assets/logos` folders. Suite avatars are square emblem crops
-  generated from those logos.
-- The interface is set in **Schibsted Grotesk** (SIL OFL 1.1); the license is in
-  `assets/fonts/OFL.txt`.
+  `assets/brand`, `assets/logos` and `assets/emblems` folders. `assets/emblems` holds the square
+  emblem crops used by the preview and the desktop app.
+- The interface is set in **Schibsted Grotesk** (SIL OFL 1.1); the font and license live
+  in the repository's `assets/fonts/` folder.
 - Release and suite copy is based on the repository fixture; per-plugin copy is based
   on Crafted Audio/VST_Craft's published READMEs, mapped to the same 57 plug-ins.
 - The 57 interface captures in `assets/previews/` are real plug-in screenshots from
   Crafted Audio/VST_Craft, resized to at most 1200×900 and converted to WebP. They total
-  1.7 MB here; the original PNGs are 16.5 MB. In the egui app they would need to ship as
-  bundled assets and be decoded off the UI thread — this HTML preview does not measure
-  the installer's startup or memory cost.
+  1.7 MB here; the original PNGs are 16.5 MB. The egui app embeds the same files and decodes
+  them on worker threads into a bounded texture cache.
 
 ## Checks
 

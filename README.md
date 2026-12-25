@@ -14,8 +14,8 @@ Audio, Folkvang Audio and Audio Crew, built in
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/windows.png">
     <source media="(prefers-color-scheme: light)" srcset="assets/screenshots/windows-light.png">
-    <img alt="VST_Craft Installer on Windows: six new suites, disabled Uninstall buttons, primary Install buttons, and a compact theme switch"
-         src="assets/screenshots/windows.png" width="600">
+    <img alt="VST_Craft Installer: suite library, searchable plug-in browser and a live preview of the selected plug-in"
+         src="assets/screenshots/windows.png" width="900">
   </picture>
 </p>
 
@@ -60,12 +60,21 @@ This route isn't tested by us. Report problems in
 
 - Reads `manifest.json` from the latest VST_Craft release (schema 1, see
   [tests/fixtures/manifest.json](tests/fixtures/manifest.json)).
-- Lists every suite with its brand logo (matching the light or dark theme) and its status: up to date, update available, new, installed outside the
-  installer, or files missing. "Update all" and "Install all new" handle several at once.
-- Uses the bundled [Inter](https://rsms.me/inter/) UI typeface (SIL OFL 1.1) instead of egui's
-  default font. A compact theme switch beside **Check for updates** shows ☀️ in dark mode and 🌙
-  in light mode. It switches the whole window and remembers the choice in `settings.json`; with no
-  saved choice it follows the operating system.
+- Lists every suite in the side bar with its emblem and status: up to date, update available, new,
+  installed outside the installer, or files missing. **Update all** and **Install all new** handle
+  several at once.
+- Opens a searchable **plug-in browser** for the selected suite. The list is grouped by series and
+  each plug-in has its real interface preview, role, description, position in the suite, formats,
+  platforms and user-guide availability. Search covers names, roles, descriptions and series;
+  Up/Down/Home/End move through the list and Escape clears the search. A plug-in from a newer
+  release that is not in the bundled catalogue still lists normally and shows a placeholder.
+- The 57 previews are embedded WebP images (1.7 MB on disk). They are decoded on worker threads and
+  kept in a bounded texture cache, so selecting a plug-in does not block the UI or load every image
+  into memory.
+- Uses the bundled **Schibsted Grotesk** variable typeface (SIL OFL 1.1), measured type weights and
+  drawn line icons. A compact theme switch beside **Check for updates** shows a sun in dark mode and
+  a moon in light mode. It switches the whole window and remembers the choice in `settings.json`;
+  with no saved choice it follows the operating system. Both themes share one token table.
 - Downloads the suite zip for this platform and checks its size and SHA-256 against the manifest
   before anything is installed.
 - Installs VST3 and CLAP plugins to the standard folders (or folders the user picks, see below)
@@ -100,7 +109,7 @@ This route isn't tested by us. Report problems in
   `C:\ProgramData\Crafted Audio\VST_Craft Installer`; macOS: `~/Library/Application
   Support/Crafted Audio/VST_Craft Installer`). Updates remove plugins that were dropped from a
   suite.
-- **Uninstall** is shown on every suite card but is disabled when that suite isn't installed
+- **Uninstall** is shown in every suite header but is disabled when that suite isn't installed
   (nothing recorded and nothing found on disk). It removes the plugins and user guides the
   installer placed, plus matching copies found by the scanner, including ones copied by hand.
   A checkbox also deletes the user's own files the suite's plugins
@@ -202,6 +211,20 @@ run time (`libxkbcommon-dev libgl1-mesa-dev libx11-dev libwayland-dev` on Debian
 Debug builds don't offer to install themselves (Windows) or move to Applications (macOS); set
 `VST_CRAFT_OFFER_SETUP=1` to test that offer.
 
+For design review, optional switches pin a state without touching the saved settings:
+`VST_CRAFT_UI_SIZE=1120x760`, `VST_CRAFT_UI_THEME=light|dark`,
+`VST_CRAFT_UI_SUITE=<id>` and `VST_CRAFT_UI_PLUGIN=<name>`. With a local manifest
+(`VST_CRAFT_MANIFEST=tests/fixtures/manifest.json`), this writes the application's client area as
+a PNG and exits:
+
+```powershell
+$env:VST_CRAFT_MANIFEST='tests/fixtures/manifest.json'
+$env:VST_CRAFT_UI_CAPTURE='review.png'
+cargo run
+```
+
+The size override is clamped to at least 1040×680, the minimum supported layout.
+
 A universal macOS build (on a Mac):
 
 ```sh
@@ -242,6 +265,11 @@ for Linux".
 src/
   main.rs        entry point (window, or --list / --version)
   app.rs         the egui window; work runs on background threads
+  app/rack_ui.rs the rack-faceplate layout: suite sidebar, plug-in browser and preview stage
+  ui.rs          light/dark tokens, Schibsted Grotesk weights, line icons and custom controls
+  plugin_info.rs bundled plug-in roles/descriptions and the default plug-in for each suite
+  plugin_previews.rs generated lookup of the embedded WebP previews
+  preview.rs     background WebP decoding and the bounded preview texture cache
   catalog.rs     latest release + installed state -> statuses; install/uninstall operations
   manifest.rs    manifest.json types (schema 1)
   github.rs      GitHub API: latest release, streaming downloads with SHA-256 checks
@@ -253,11 +281,13 @@ src/
   setup.rs       installing the installer itself (Program Files and shortcuts / Applications)
   daw.rs         running-DAW detection
   selfupdate.rs  installer self-update
-  logos.rs       embedded VST_Craft, Crafted Audio and suite logos, cropped and scaled
+  logos.rs       embedded VST_Craft, Crafted Audio and suite emblems, cropped and scaled
   config.rs      repos, token, names
+  assets/emblems/  square suite emblems (dark and light), shown in the library and headers
+  assets/previews/ 57 real plug-in interface captures as WebP
   assets/logos/    <suite id>-dark.png / -light.png, from VST_Craft's Manuals/Images
   assets/brand/    VST_Craft and Crafted Audio logos, the app icon, the repo social preview
-  assets/fonts/    Inter variable UI font and its SIL OFL 1.1 license
+  assets/fonts/    Schibsted Grotesk variable UI font and its SIL OFL 1.1 license
 assets/screenshots/ the README screenshot
 examples/        make_brand_images.rs: regenerates the app icon and the README banner
 build.rs         Windows manifest (admin rights for release builds), icon and version info
@@ -267,15 +297,16 @@ tests/           integration tests; fixtures/manifest.json is the real v0.1.0 ma
 
 ## Branding
 
-The app is **VST_Craft Installer**, a Crafted Audio product: the window shows the VST_Craft
-banner with "Installer" at the top left and the Crafted Audio logo at the top right. The icon is
-the waveform mark both brands share. The files are in [assets/brand](assets/brand):
+The app is **VST_Craft Installer**, a Crafted Audio product: the side bar opens with the VST_Craft
+icon and "Installer" wordmark and closes with the Crafted Audio mark. The icon is the waveform mark
+both brands share. The files are in [assets/brand](assets/brand):
 
 | File | Used for |
 |---|---|
-| `vst-craft-header.png` | VST_Craft's README header (from VST_Craft's `Manuals/Images/VST_Craft`): the app's logo, top left of the window |
+| `vst-craft-header.png` | VST_Craft's README header (from VST_Craft's `Manuals/Images/VST_Craft`): source of the README banner |
 | `vst-craft-banner.png` | The same with transparent corners (generated): the top of this README |
-| `crafted-audio-dark.png` / `-light.png` | Crafted Audio primary logo (2x): top right of the window, matching the theme, and this README |
+| `crafted-audio-dark.png` / `-light.png` | Crafted Audio primary logo (2x): this README |
+| `crafted-audio-light-alpha.png` | The light-theme mark with its white background removed, used in the side bar over the linen surface |
 | `crafted-audio-mark.png` | The shared mark (the Crafted Audio GitHub org avatar, 1000 px): source of the app icon |
 | `app-icon.png` / `app-icon.ico` | The app icon (generated): window, Windows `.exe` and macOS `.app` |
 | `social-preview.png` | The repo's social preview (1280 x 640; VST_Craft's repo social preview, from the same folder as the header): upload it under the repo's **Settings > General > Social preview** |
@@ -288,10 +319,18 @@ writes `vst-craft-banner.png`. Run it again if a source image changes.
 
 ## Suite logos
 
-The logos in [assets/logos](assets/logos) are copies of the "Primary logo" / "Suite logo" PNGs in
-VST_Craft's `Manuals/Images` (the same ones the user guides use), renamed to the suite id from
-the manifest. For a new suite, add `<id>-dark.png` and `<id>-light.png` and the id to the list
-in [src/logos.rs](src/logos.rs). Until then the suite's name is shown as text.
+The wide logos in [assets/logos](assets/logos) and the square emblems in
+[assets/emblems](assets/emblems) come from VST_Craft's suite artwork, renamed to the suite id from
+the manifest. The library and suite header use the emblems; a missing emblem falls back to the
+suite's initial.
+
+## Plug-in catalogue
+
+[assets/plugins.json](assets/plugins.json) maps a suite id and plug-in name to its role, description
+and preview filename in [assets/previews](assets/previews). It is installer-owned copy: the
+release manifest does not carry it. The catalogue tests fail if a fixture plug-in has no preview.
+When VST_Craft adds a plug-in, add its entry and WebP capture here; until then the browser shows it
+from the manifest with a placeholder preview and no description, rather than breaking.
 
 ## Crafted Audio
 

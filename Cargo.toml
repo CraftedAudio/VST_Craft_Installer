@@ -13,7 +13,7 @@ dirs = "7.0.0"
 eframe = { version = "0.37.0", default-features = false, features = ["clipboard", "default_fonts", "glow", "wayland", "x11"] }
 # The compact theme toggle uses the bundled monochrome sun/moon glyphs.
 egui = { version = "0.37.0", default-features = false, features = ["monochrome_emoji_fonts"] }
-image = { version = "0.25.10", default-features = false, features = ["png", "ico"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "ico", "webp"] }
 open = "5.4.5"
 rfd = "0.18.0"
 self-replace = "1.5.1"
@@ -42,3 +42,6 @@ opt-level = 2
 lto = "thin"
 codegen-units = 1
 strip = true
+
+[dev-dependencies]
+egui_kittest = "0.37.0"

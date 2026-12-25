@@ -80,9 +80,9 @@
         return `
           <button class="suite-item" type="button" data-id="${suite.id}"
                   aria-pressed="${suite.id === state.suiteId}">
-            <img class="suite-avatar only-dark" src="assets/${suite.id}-dark.png"
+            <img class="suite-avatar only-dark" src="../../assets/emblems/${suite.id}-dark.png"
                  alt="${escapeHtml(suite.name)} emblem">
-            <img class="suite-avatar only-light" src="assets/${suite.id}-light.png"
+            <img class="suite-avatar only-light" src="../../assets/emblems/${suite.id}-light.png"
                  alt="${escapeHtml(suite.name)} emblem">
             <span class="suite-copy">
               <span class="suite-name">${escapeHtml(suite.name)}</span>
@@ -118,7 +118,7 @@
 
     for (const theme of ["dark", "light"]) {
       const emblem = document.getElementById(`suite-emblem-${theme}`);
-      emblem.src = `assets/${suite.id}-${theme}.png`;
+      emblem.src = `../../assets/emblems/${suite.id}-${theme}.png`;
       emblem.alt = `${suite.name} emblem`;
     }
 
