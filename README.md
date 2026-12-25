@@ -85,8 +85,8 @@ This route isn't tested by us. Report problems in
   download size and whether standard or custom folders are used. Nothing downloads until the
   primary button is chosen; Cancel, Escape or clicking outside leaves everything untouched.
 - Opens maximized and fits the interface scale to the real window size (0.78× to 2.0×) so it fills
-  a large display and stays usable on a small one. The scale refits when the window is restored or
-  resized; `VST_CRAFT_UI_SIZE` pins both size and scale for exact-layout design reviews.
+  a large display and stays usable on a small one. Restoring the window returns to 100%.
+  `VST_CRAFT_UI_SIZE` pins both size and scale for exact-layout design reviews.
 - Uses the bundled **Schibsted Grotesk** variable typeface (SIL OFL 1.1), measured type weights and
   drawn line icons. A compact theme switch beside **Check for updates** shows a sun in dark mode and
   a moon in light mode. It switches the whole window and remembers the choice in `settings.json`;
@@ -242,6 +242,7 @@ cargo run
 The size override is clamped to at least 1040×680, the minimum supported layout.
 Add `VST_CRAFT_UI_DIALOG=install-all` or `install-suite` to that review run to show the install
 confirmation without starting a download.
+Set `VST_CRAFT_UI_DEBUG_ZOOM=1` to print each window-fit transition to stderr.
 
 A universal macOS build (on a Mac):
 

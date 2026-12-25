@@ -2153,6 +2153,7 @@ mod tests {
             self_update_error: None,
             scan: ScanResult::default(),
             fit_window_zoom: false,
+            zoom_maximized: None,
             scan_generation: 0,
             scanning: false,
             job: None,

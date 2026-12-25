@@ -108,8 +108,10 @@ pub struct InstallerApp {
     self_update_error: Option<String>,
     /// Plug-ins found by the last completed scan of the configured and standard folders.
     scan: ScanResult,
-    /// Fit the interface scale to the live window; disabled for exact-size design captures.
+    /// Fit the interface scale when maximized; disabled for exact-size design captures.
     fit_window_zoom: bool,
+    /// Last maximized state handled by the fit logic. `None` until the backend reports it.
+    zoom_maximized: Option<bool>,
     /// Only the newest scan may replace `scan`; slower, older scans are ignored.
     scan_generation: u64,
     scanning: bool,
@@ -183,6 +185,7 @@ impl InstallerApp {
             self_update_error: None,
             scan: ScanResult::default(),
             fit_window_zoom: std::env::var_os("VST_CRAFT_UI_SIZE").is_none(),
+            zoom_maximized: None,
             scan_generation: 0,
             scanning: false,
             job: None,
@@ -494,20 +497,30 @@ impl InstallerApp {
         }
     }
 
-    /// Keep the 1400×860 design filling the actual client area as the window is maximized,
-    /// restored or resized. `inner_rect` is in scaled points, so undo the current zoom to get the
-    /// native window size before choosing the next fit. Design captures disable this entirely.
+    /// Scale the 1400×860 design to the client area when the window enters the maximized state.
+    /// Restoring returns to 100%. `inner_rect` is in scaled points, so undo the current zoom to
+    /// get the native window size. Only a maximize-state transition may start a new calculation:
+    /// the backend reports the new client size a frame or two after a zoom change, and fitting
+    /// against those stale sizes would oscillate. Design captures disable this entirely.
     fn fit_window_zoom(&mut self, ctx: &egui::Context) {
         if !self.fit_window_zoom {
             return;
         }
-        let Some(size) = ctx.input(|input| input.viewport().inner_rect.map(|rect| rect.size()))
-        else {
-            return;
-        };
+        let (size, maximized) = ctx.input(|input| {
+            let viewport = input.viewport();
+            (
+                viewport.inner_rect.map(|rect| rect.size()),
+                viewport.maximized,
+            )
+        });
         let current = ctx.zoom_factor();
-        let target = ui::fit_zoom(size * current);
-        if (target - current).abs() > 0.005 {
+        if let Some(target) = next_window_zoom(&mut self.zoom_maximized, current, size, maximized) {
+            if std::env::var_os("VST_CRAFT_UI_DEBUG_ZOOM").is_some() {
+                eprintln!(
+                    "zoom fit: maximized={maximized:?} inner={size:?} current={current:.3} \
+                     target={target:.3}"
+                );
+            }
             ctx.set_zoom_factor(target);
             ctx.request_repaint();
         }
@@ -1275,6 +1288,31 @@ impl InstallerApp {
     }
 }
 
+/// Choose a new window-fit zoom only when the maximize state changes.
+///
+/// Window managers report the client rect a frame or two after a zoom change. Fitting against
+/// that stale rect caused a runaway zoom loop, so repeated frames in the same state are ignored.
+fn next_window_zoom(
+    last_maximized: &mut Option<bool>,
+    current: f32,
+    size: Option<egui::Vec2>,
+    maximized: Option<bool>,
+) -> Option<f32> {
+    let maximized = maximized?;
+    if *last_maximized == Some(maximized) {
+        return None;
+    }
+    if maximized {
+        let size = size?;
+        *last_maximized = Some(true);
+        let target = ui::fit_zoom(size * current);
+        ((target - current).abs() > 0.005).then_some(target)
+    } else {
+        *last_maximized = Some(false);
+        ((current - 1.0).abs() > 0.005).then_some(1.0)
+    }
+}
+
 /// Things the UI asked for, applied after drawing (to keep borrows simple).
 enum UiAction {
     Run(Action),
@@ -1476,4 +1514,55 @@ fn human_size(bytes: u64) -> String {
 
 fn open_folder(path: &Path) {
     let _ = open::that(path);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_fit_waits_for_the_maximize_state_to_change() {
+        let mut last_maximized = None;
+        let large = Some(egui::vec2(2560.0, 1369.0));
+        let target = next_window_zoom(&mut last_maximized, 1.0, large, Some(true))
+            .expect("the first maximized frame fits the design");
+        assert!((target - 1.592).abs() < 0.002);
+
+        // These are the stale post-zoom frames that caused the runaway loop: same maximize
+        // state, even with the client rect or zoom value lagging behind.
+        assert_eq!(
+            next_window_zoom(&mut last_maximized, target, large, Some(true)),
+            None
+        );
+        assert_eq!(
+            next_window_zoom(&mut last_maximized, 2.0, large, Some(true)),
+            None
+        );
+
+        assert_eq!(
+            next_window_zoom(&mut last_maximized, target, None, Some(false)),
+            Some(1.0)
+        );
+        assert_eq!(
+            next_window_zoom(&mut last_maximized, 1.0, None, Some(false)),
+            None
+        );
+        let again = next_window_zoom(&mut last_maximized, 1.0, large, Some(true)).unwrap();
+        assert!((again - target).abs() < 0.0001);
+    }
+
+    #[test]
+    fn window_fit_waits_while_the_maximize_state_is_unknown() {
+        let mut last_maximized = None;
+        assert_eq!(
+            next_window_zoom(
+                &mut last_maximized,
+                1.0,
+                Some(egui::vec2(1400.0, 860.0)),
+                None
+            ),
+            None
+        );
+        assert_eq!(last_maximized, None);
+    }
 }
