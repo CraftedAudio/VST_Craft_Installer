@@ -39,21 +39,34 @@ eframe window. `InstallerApp` in `src/app.rs` owns the state; `src/app/rack_ui.r
    confirmation.
 5. **Install.** `src/github.rs` streams an archive and checks its size and SHA-256 against the
    manifest. `src/install.rs` maps the zip's VST3, CLAP and guide entries into the target folders,
-   stages the swap, removes stale files, then `src/state.rs` records the suite version, paths
-   and folders in `installed.json`. Uninstall uses that record plus scanner matches.
+   validates the remembered paths, swaps in the new roots through same-folder backups (restoring
+   them if a move fails), removes stale files, then `src/state.rs` records the suite version,
+   paths and folders in `installed.json`. Uninstall validates that record before removing
+   anything and also uses scanner matches.
 6. **Maintain.** `src/setup.rs` installs the installer itself and its shortcuts;
    `src/selfupdate.rs` replaces an installed copy after verifying the new binary. The periodic
    `daw.rs` poll and the window-focus refresh keep running-DAW and installed-copy status current.
 
-Persistent state lives under `state_dir()` in `src/paths.rs`:
+The machine-wide install record, `installed.json`, lives under `state_dir()` in `src/paths.rs`:
 
 - **Windows:** `%ProgramData%\Crafted Audio\VST_Craft Installer`
 - **macOS:** `~/Library/Application Support/Crafted Audio/VST_Craft Installer`
 - **Linux:** `$XDG_DATA_HOME/Crafted Audio/VST_Craft Installer`
   (`~/.local/share/...` by default)
 
-`settings.json` stores the optional theme and custom install folders for new installs.
 `installed.json` stores each suite's installed version, file paths and remembered folders.
+
+Per-user preferences live separately under `preferences_dir()`:
+
+- **Windows:** `%APPDATA%\Crafted Audio\VST_Craft Installer`
+- **macOS:** `~/Library/Application Support/Crafted Audio/VST_Craft Installer`
+- **Linux:** `$XDG_CONFIG_HOME/Crafted Audio/VST_Craft Installer`
+  (`~/.config/...` by default)
+
+`settings.json` there stores the optional theme and custom folders for new installs. On first
+launch, `Settings::load_for_user` imports an existing pre-split `settings.json` from the
+machine-wide state folder, so existing choices carry over without requiring elevation to change
+the theme.
 The standard plug-in and guide folders are documented in the [README](README.md#what-it-does);
 `src/paths.rs` is the code's source of truth.
 
@@ -75,7 +88,7 @@ src/
   paths.rs          standard plug-in, guide and state folders per platform
   scan.rs           bounded VST3 / CLAP folder crawler and search-root assembly
   state.rs          installed.json: installed suites, their files and folders
-  settings.rs       settings.json: custom install folders and theme
+  settings.rs       per-user settings.json: custom install folders and theme (+ legacy import)
   setup.rs          installing the installer itself (Program Files/shortcuts or Applications)
   daw.rs            running-DAW detection
   selfupdate.rs     installer self-update

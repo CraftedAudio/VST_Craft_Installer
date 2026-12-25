@@ -2162,6 +2162,7 @@ mod tests {
             client,
             standard_dirs: Ok(standard),
             state_dir: Err("test: no settings file".into()),
+            preferences_dir: Err("test: no preferences file".into()),
             settings: Settings::default(),
             settings_error: None,
             copied: None,
@@ -2477,6 +2478,9 @@ mod tests {
             actions: Vec<UiAction>,
         }
 
+        let preferences = tempfile::tempdir().unwrap();
+        let mut app = test_app();
+        app.preferences_dir = Ok(preferences.path().to_path_buf());
         let mut harness = Harness::builder()
             .with_size(Vec2::new(1400.0, 860.0))
             .with_max_steps(256)
@@ -2507,7 +2511,7 @@ mod tests {
                     }
                 },
                 ActionState {
-                    app: test_app(),
+                    app,
                     actions: Vec::new(),
                 },
             );
@@ -2541,6 +2545,11 @@ mod tests {
             .click();
         harness.run();
         assert_eq!(harness.state().app.settings.theme, Some(ThemeMode::Light));
+        assert_eq!(
+            Settings::load_from(preferences.path()).unwrap().theme,
+            Some(ThemeMode::Light),
+            "the theme choice is saved to per-user preferences"
+        );
         assert!(
             harness
                 .state()

@@ -247,7 +247,7 @@ impl FolderKind {
     }
 }
 
-/// Folder for the installer's own state (`installed.json`, `settings.json`).
+/// Machine-wide record of installed suites (`installed.json`).
 ///
 /// `<vendor>/<app>`: on Windows machine-wide (`C:\ProgramData\Crafted Audio\VST_Craft Installer`)
 /// because the plugins are installed machine-wide; elsewhere per user (macOS:
@@ -259,6 +259,15 @@ pub fn state_dir() -> Result<PathBuf> {
         .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
     #[cfg(not(target_os = "windows"))]
     let base = dirs::data_dir().context("No application data folder")?;
+    Ok(base.join(VENDOR).join(crate::config::APP_NAME))
+}
+
+/// The signed-in user's preferences (`settings.json`): theme and folders for new installs.
+///
+/// Per-user on every platform: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS
+/// and `$XDG_CONFIG_HOME` (usually `~/.config`) on Linux.
+pub fn preferences_dir() -> Result<PathBuf> {
+    let base = dirs::config_dir().context("No per-user preferences folder")?;
     Ok(base.join(VENDOR).join(crate::config::APP_NAME))
 }
 
@@ -307,6 +316,12 @@ mod tests {
     #[test]
     fn state_dir_is_scoped_to_the_vendor_and_app() {
         let dir = state_dir().unwrap();
+        assert!(dir.ends_with(Path::new(VENDOR).join(crate::config::APP_NAME)));
+    }
+
+    #[test]
+    fn preferences_dir_is_per_user_and_scoped_to_the_app() {
+        let dir = preferences_dir().unwrap();
         assert!(dir.ends_with(Path::new(VENDOR).join(crate::config::APP_NAME)));
     }
 }

@@ -43,6 +43,13 @@ are on the review branch and have not yet been published as an installer release
 - Window-fit zoom no longer oscillates after maximize/restore frames.
 - Search-field text is vertically centred and the installer checks all known plug-in roots
   without descending into bundles or following symlinks.
+- Installed-path records are validated against their remembered VST3/CLAP/guide roots, including
+  symlinked parents, before any removal or update.
+- Updates now move existing plug-ins to same-folder backups and restore every swapped root if a
+  move fails; backups are removed only after all replacements are in place.
+- Per-user settings (theme and new-install folders) moved from the machine-wide state folder to
+  the user's config folder. Existing machine-wide settings are imported on first launch, so
+  changing the theme no longer requires administrator access.
 
 ## [0.2.0] - 2026-12-18
 

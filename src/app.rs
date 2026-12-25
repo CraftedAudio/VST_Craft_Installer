@@ -17,7 +17,9 @@ use vst_craft_installer::daw;
 use vst_craft_installer::github::Client;
 use vst_craft_installer::logos;
 use vst_craft_installer::manifest::{Platform, Plugin, Suite};
-use vst_craft_installer::paths::{FolderKind, InstallDirs, state_dir, suite_data_dirs};
+use vst_craft_installer::paths::{
+    FolderKind, InstallDirs, preferences_dir, state_dir, suite_data_dirs,
+};
 use vst_craft_installer::plugin_info;
 use vst_craft_installer::preview::PreviewCache;
 use vst_craft_installer::scan::{self, ScanResult};
@@ -90,6 +92,8 @@ pub struct InstallerApp {
     /// The platform's standard folders (the default for new installs).
     standard_dirs: Result<InstallDirs, String>,
     state_dir: Result<PathBuf, String>,
+    /// Per-user settings (theme and folders for new installs).
+    preferences_dir: Result<PathBuf, String>,
     /// The folders the user picked for new installs, if any.
     settings: Settings,
     settings_error: Option<String>,
@@ -168,6 +172,7 @@ impl InstallerApp {
         let mut app = InstallerApp {
             standard_dirs: InstallDirs::standard().map_err(|e| format!("{e:#}")),
             state_dir: state_dir().map_err(|e| format!("{e:#}")),
+            preferences_dir: preferences_dir().map_err(|e| format!("{e:#}")),
             settings: Settings::default(),
             settings_error: None,
             copied: None,
@@ -222,11 +227,15 @@ impl InstallerApp {
             folders_open: false,
         };
         app.reload_state();
-        if let Ok(dir) = &app.state_dir {
-            match Settings::load_from(dir) {
-                Ok(s) => app.settings = s,
-                Err(e) => app.settings_error = Some(format!("{e:#}")),
+        match app.preferences_dir.clone() {
+            Ok(dir) => {
+                let legacy = app.state_dir.as_ref().ok().cloned();
+                match Settings::load_for_user(&dir, legacy.as_deref()) {
+                    Ok(s) => app.settings = s,
+                    Err(e) => app.settings_error = Some(format!("{e:#}")),
+                }
             }
+            Err(e) => app.settings_error = Some(format!("No preferences folder: {e}")),
         }
         if let Some(theme) = app.settings.theme {
             cc.egui_ctx.set_theme(theme_preference(theme));
@@ -299,12 +308,14 @@ impl InstallerApp {
         // paint the newly selected palette instead of waiting for the next mouse move.
         ctx.request_repaint();
         self.settings.theme = Some(mode);
-        if let Ok(dir) = &self.state_dir {
-            match self.settings.save_to(dir) {
-                Ok(()) => self.settings_error = None,
-                Err(e) => {
-                    self.settings_error = Some(format!("Could not save the theme: {e:#}"));
-                }
+        let saved = match &self.preferences_dir {
+            Ok(dir) => self.settings.save_to(dir).map_err(|e| format!("{e:#}")),
+            Err(e) => Err(e.clone()),
+        };
+        match saved {
+            Ok(()) => self.settings_error = None,
+            Err(e) => {
+                self.settings_error = Some(format!("Could not save the theme: {e}"));
             }
         }
     }
@@ -312,7 +323,8 @@ impl InstallerApp {
     /// Shows a folder picker (with "New folder") for one of the install folders, and saves the
     /// choice.
     fn pick_folder(&mut self, kind: FolderKind, frame: &eframe::Frame) {
-        let (Some(mut dirs), Ok(state_dir)) = (self.new_dirs(), self.state_dir.clone()) else {
+        let (Some(mut dirs), Ok(preferences_dir)) = (self.new_dirs(), self.preferences_dir.clone())
+        else {
             return;
         };
         let current = dirs.get(kind).clone();
@@ -332,23 +344,23 @@ impl InstallerApp {
             return;
         };
         *dirs.get_mut(kind) = picked;
-        self.save_folders(dirs, &state_dir);
+        self.save_folders(dirs, &preferences_dir);
     }
 
     /// Sets one folder back to the standard one.
     fn reset_folder(&mut self, kind: FolderKind) {
-        let (Some(mut dirs), Ok(standard), Ok(state_dir)) = (
+        let (Some(mut dirs), Ok(standard), Ok(preferences_dir)) = (
             self.new_dirs(),
             self.standard_dirs.clone(),
-            self.state_dir.clone(),
+            self.preferences_dir.clone(),
         ) else {
             return;
         };
         *dirs.get_mut(kind) = standard.get(kind).clone();
-        self.save_folders(dirs, &state_dir);
+        self.save_folders(dirs, &preferences_dir);
     }
 
-    fn save_folders(&mut self, dirs: InstallDirs, state_dir: &Path) {
+    fn save_folders(&mut self, dirs: InstallDirs, preferences_dir: &Path) {
         let standard = self.standard_dirs.as_ref().ok();
         // Stored only when it differs from the standard folders, so a later change to the
         // standard folders (e.g. a new installer version) still applies to everyone else.
@@ -356,7 +368,7 @@ impl InstallerApp {
             folders: (Some(&dirs) != standard).then_some(dirs),
             ..self.settings.clone()
         };
-        match settings.save_to(state_dir) {
+        match settings.save_to(preferences_dir) {
             Ok(()) => {
                 self.settings = settings;
                 self.settings_error = None;
