@@ -3138,7 +3138,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "vn-installer-ui"
 version = "0.8.0"
-source = "git+https://github.com/vecnode/vn-core?tag=v0.8.0#f34e0af00bf7526280065367eef52d8a3f61472a"
+source = "git+https://github.com/vecnode/vn-core?tag=v0.8.0#f93d0e967290b421fb001eb81d5ca7f8a20f0957"
 dependencies = [
  "egui",
 ]
