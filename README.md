@@ -2,9 +2,9 @@
   <img alt="VST_Craft" src="assets/brand/vst-craft-banner.png" width="640">
 </p>
 
-# VST_Craft Installer
+# VSTCraft
 
-The desktop installer and updater for **VST_Craft**, the plug-in suites from
+The desktop installer and updater for the plug-in suites from
 [Crafted Audio](https://github.com/CraftedAudio): FantasticPlugins, Breakers Audio, Nucleon Audio,
 Aldebaran Audio, Folkvang Audio and Audio Crew, built in
 [CraftedAudio/VST_Craft](https://github.com/CraftedAudio/VST_Craft). Written in Rust with

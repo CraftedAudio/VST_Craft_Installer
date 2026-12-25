@@ -1501,6 +1501,7 @@ fn banner(ui: &mut egui::Ui, color: Color32, add: impl FnOnce(&mut egui::Ui)) {
 fn banner_with_dismiss(ui: &mut egui::Ui, color: Color32, text: &str, pal: &Palette) -> bool {
     let mut dismissed = false;
     egui::Frame::new()
+        .outer_margin(egui::Margin::symmetric(6, 4))
         .fill(color.gamma_multiply(0.18))
         .stroke(egui::Stroke::new(1.0, color))
         .corner_radius(8.0)
