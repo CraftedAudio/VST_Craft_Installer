@@ -368,8 +368,8 @@ mod tests {
         assert_eq!(target_dirs(Some(&inst), &new), new);
     }
 
-    /// Folkvang from the v0.1.0 manifest, with its plugins also listed for the platform running
-    /// the tests (v0.1.0 has no Linux builds, and removal looks for this platform's plugins).
+    /// Folkvang from the fixture manifest, with its plugins also listed for the platform running
+    /// the tests (removal looks for this platform's plugins).
     fn folkvang() -> Suite {
         let m = Manifest::parse(include_str!("../tests/fixtures/manifest.json")).unwrap();
         let mut suite = m.suites.into_iter().find(|s| s.id == "folkvang").unwrap();

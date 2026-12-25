@@ -255,6 +255,13 @@
     },
     {
       "suite": "breakers",
+      "name": "S-Effects",
+      "role": "Multi-effects",
+      "description": "Effects unit on six faders (EQ, Distortion, Reverb, Short Delay, Long Delay, Pitch), each with three colors and clear; Direct switch, echo throws, ducking",
+      "preview": "s_effects_hero.webp"
+    },
+    {
+      "suite": "breakers",
       "name": "S-Space",
       "role": "Delay & reverb",
       "description": "Delay and reverb console: Tape, Throw, Slap and Crowd delays routed into Plate, Room, Hall and Space reverbs",

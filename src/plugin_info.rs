@@ -83,7 +83,7 @@ mod tests {
     fn every_bundled_plugin_belongs_to_the_fixture() {
         let manifest = Manifest::parse(include_str!("../tests/fixtures/manifest.json")).unwrap();
         let metadata = metadata().expect("embedded plugin metadata parses");
-        assert_eq!(metadata.plugins.len(), 57);
+        assert_eq!(metadata.plugins.len(), 58);
         for info in &metadata.plugins {
             let suite = manifest
                 .suites

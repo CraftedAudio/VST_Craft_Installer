@@ -160,6 +160,10 @@ pub static PREVIEWS: &[(&str, &[u8])] = &[
         include_bytes!("../assets/previews/s_channel_hero.webp"),
     ),
     (
+        "s_effects_hero.webp",
+        include_bytes!("../assets/previews/s_effects_hero.webp"),
+    ),
+    (
         "s_space_hero.webp",
         include_bytes!("../assets/previews/s_space_hero.webp"),
     ),

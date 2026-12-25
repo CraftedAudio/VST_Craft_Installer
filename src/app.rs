@@ -243,6 +243,8 @@ impl InstallerApp {
                 cc.egui_ctx.set_theme(theme_preference(mode));
             }
         }
+        // Pin the install-folder drawer for design-review captures.
+        app.folders_open = std::env::var_os("VST_CRAFT_UI_FOLDERS").is_some();
         app.refresh(&cc.egui_ctx);
         app.start_daw_watch(&cc.egui_ctx);
         app
@@ -975,9 +977,10 @@ impl InstallerApp {
             });
         }
         if let Some(e) = &self.settings_error {
-            banner(ui, danger, |ui| {
-                ui.label(e);
-            });
+            let pal = Palette::for_dark(ui.visuals().dark_mode);
+            if banner_with_dismiss(ui, danger, e, &pal) {
+                actions.push(UiAction::DismissSettingsError);
+            }
         }
     }
 
@@ -1325,6 +1328,7 @@ enum UiAction {
     SelfUpdate,
     Open(PathBuf),
     ClearLog,
+    DismissSettingsError,
     PickFolder(FolderKind),
     ResetFolder(FolderKind),
     CopyPath(FolderKind, PathBuf),
@@ -1431,6 +1435,7 @@ impl eframe::App for InstallerApp {
                 UiAction::SelfUpdate => self.apply_self_update(&ctx),
                 UiAction::Open(path) => open_folder(&path),
                 UiAction::ClearLog => self.log.clear(),
+                UiAction::DismissSettingsError => self.settings_error = None,
                 UiAction::PickFolder(kind) => {
                     self.pick_folder(kind, frame);
                     self.start_scan(&ctx);
@@ -1490,6 +1495,33 @@ fn banner(ui: &mut egui::Ui, color: Color32, add: impl FnOnce(&mut egui::Ui)) {
             ui.horizontal_wrapped(add);
         });
     ui.add_space(4.0);
+}
+
+/// A banner with a close button pinned to its right edge. Returns whether it was clicked.
+fn banner_with_dismiss(ui: &mut egui::Ui, color: Color32, text: &str, pal: &Palette) -> bool {
+    let mut dismissed = false;
+    egui::Frame::new()
+        .fill(color.gamma_multiply(0.18))
+        .stroke(egui::Stroke::new(1.0, color))
+        .corner_radius(8.0)
+        .inner_margin(8.0)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let (_, close_clicked) = egui::containers::Sides::new()
+                .height(36.0)
+                .shrink_left()
+                .wrap()
+                .show(
+                    ui,
+                    |ui| {
+                        ui.add(egui::Label::new(text).wrap());
+                    },
+                    |ui| ui::icon_button(ui, pal, Icon::Close, true, "Dismiss error").clicked(),
+                );
+            dismissed = close_clicked;
+        });
+    ui.add_space(4.0);
+    dismissed
 }
 
 fn join_running(daws: &[String]) -> String {

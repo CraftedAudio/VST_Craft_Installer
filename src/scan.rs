@@ -189,7 +189,7 @@ mod tests {
             .into_iter()
             .find(|suite| suite.id == "folkvang")
             .unwrap();
-        // v0.1.0 has no Linux builds; make the fixture's plug-ins visible on the test host.
+        // Make sure the fixture's plug-ins are visible on the test host.
         let key = Platform::current().key().to_owned();
         for plugin in &mut suite.plugins {
             if !plugin.platforms.contains(&key) {

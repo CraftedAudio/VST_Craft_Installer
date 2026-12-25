@@ -11,7 +11,7 @@ way to inspect the direction.
 - [Light mockup](mockup-light.png)
 - Open `index.html` in a browser for the interactive preview.
 
-The preview uses the real fixture release data: six new suites from `v0.1.0`, with
+The preview uses the real fixture release data: six new suites from `v0.3.0`, with
 Breakers Audio selected. The theme follows the operating system unless the switch has
 been used. Click a suite to move between series and plug-in lists, switch the theme with
 the single top-right button, and expand **Install folders** to see the collapsed panel.
@@ -28,7 +28,7 @@ comes from the existing app icon and Crafted Audio mark rather than introducing 
 brand colour.
 
 The suite index stays on the left. The selected suite now opens a **plug-in browser**:
-a searchable, grouped list (all 37 Breakers Audio plug-ins across its six series)
+a searchable, grouped list (all 38 Breakers Audio plug-ins across its six series)
 sits beside a detail panel. Choosing any plug-in shows its real interface capture, role,
 series and position, its description from the VST_Craft README, and what comes with it.
 This keeps the imagery tied to a specific product instead of using a decorative
@@ -46,10 +46,10 @@ Deep links open a specific state, for example `?suite=breakers&plugin=B-LUFS` or
 - The interface is set in **Schibsted Grotesk** (SIL OFL 1.1); the font and license live
   in the repository's `assets/fonts/` folder.
 - Release and suite copy is based on the repository fixture; per-plugin copy is based
-  on Crafted Audio/VST_Craft's published READMEs, mapped to the same 57 plug-ins.
-- The 57 interface captures in `assets/previews/` are real plug-in screenshots from
+  on Crafted Audio/VST_Craft's published READMEs, mapped to the same 58 plug-ins.
+- The 58 interface captures in `assets/previews/` are real plug-in screenshots from
   Crafted Audio/VST_Craft, resized to at most 1200×900 and converted to WebP. They total
-  1.7 MB here; the original PNGs are 16.5 MB. The egui app embeds the same files and decodes
+  1.7 MB here; the source PNGs are about 17 MB. The egui app embeds the same files and decodes
   them on worker threads into a bounded texture cache.
 
 ## Checks

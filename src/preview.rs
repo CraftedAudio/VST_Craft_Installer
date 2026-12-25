@@ -8,7 +8,7 @@ use eframe::egui::{self, ColorImage};
 use crate::plugin_previews;
 
 /// Maximum number of decoded preview textures kept alive. Each 1200×900 image costs about
-/// 4.3 MB in GPU memory, so caching all 57 would be needlessly expensive.
+/// 4.3 MB in GPU memory, so caching all 58 would be needlessly expensive.
 const CACHE_LIMIT: usize = 6;
 /// Do not spin up an unbounded number of decoders when the user arrows through the list.
 const MAX_PENDING: usize = 2;

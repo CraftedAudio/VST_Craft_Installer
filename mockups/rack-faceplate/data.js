@@ -1,7 +1,7 @@
 window.VST_DATA = {
   "release": {
-    "version": "v0.1.0",
-    "date": "29 Nov 2026"
+    "version": "v0.3.0",
+    "date": "18 Dec 2026"
   },
   "defaultSuite": "breakers",
   "suites": [
@@ -9,7 +9,7 @@ window.VST_DATA = {
       "id": "aldebaran",
       "name": "Aldebaran Audio",
       "description": "Vocal tools: real-time and graphical pitch correction, key and tempo detection, choir and doubling",
-      "mb": "34.0",
+      "mb": "34.1",
       "guides": 5,
       "defaultPlugin": "VocalPitch Pro",
       "series": [
@@ -54,7 +54,7 @@ window.VST_DATA = {
       "id": "audiocrew",
       "name": "Audio Crew",
       "description": "Creative rhythm effects: a shaped multi-effect, tape-style half-speed and tape stops",
-      "mb": "21.9",
+      "mb": "22.0",
       "guides": 3,
       "defaultPlugin": "SoundSculptor",
       "series": [
@@ -87,8 +87,8 @@ window.VST_DATA = {
       "id": "breakers",
       "name": "Breakers Audio",
       "description": "Hardware-style processors in six series: channel strips, compressors, EQs, tape, vocal tools and drum triggering",
-      "mb": "232.0",
-      "guides": 37,
+      "mb": "238.9",
+      "guides": 38,
       "defaultPlugin": "C-FET 76",
       "series": [
         {
@@ -277,6 +277,12 @@ window.VST_DATA = {
               "image": "../../assets/previews/s_channel_hero.webp"
             },
             {
+              "name": "S-Effects",
+              "kind": "Multi-effects",
+              "description": "Effects unit on six faders (EQ, Distortion, Reverb, Short Delay, Long Delay, Pitch), each with three colors and clear; Direct switch, echo throws, ducking",
+              "image": "../../assets/previews/s_effects_hero.webp"
+            },
+            {
               "name": "S-Space",
               "kind": "Delay & reverb",
               "description": "Delay and reverb console: Tape, Throw, Slap and Crowd delays routed into Plate, Room, Hall and Space reverbs",
@@ -349,7 +355,7 @@ window.VST_DATA = {
       "id": "fantastic",
       "name": "FantasticPlugins",
       "description": "Modern mixing tools in one flat style: EQ, compressor, limiter, multiband, de-esser, gate, reverb, distortion and delay",
-      "mb": "60.8",
+      "mb": "62.5",
       "guides": 9,
       "defaultPlugin": "Contour EQ",
       "series": [
@@ -439,7 +445,7 @@ window.VST_DATA = {
       "id": "nucleon",
       "name": "Nucleon Audio",
       "description": "Mastering and character: the Exosphere mastering workstation and a record player emulator",
-      "mb": "20.6",
+      "mb": "20.8",
       "guides": 2,
       "defaultPlugin": "Exosphere",
       "series": [

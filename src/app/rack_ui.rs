@@ -12,6 +12,8 @@ use eframe::egui::{
 const SUITE_ROW_HEIGHT: f32 = 54.0;
 const PLUGIN_ROW_HEIGHT: f32 = 47.0;
 const FOLDERS_ROW_HEIGHT: f32 = 49.0;
+/// Keep the top-bar date current when the window stays open across midnight.
+const DATE_REFRESH: std::time::Duration = std::time::Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SuiteTone {
@@ -86,7 +88,7 @@ impl InstallerApp {
             )
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                egui::Panel::bottom("main-footer")
+                let mut footer = egui::Panel::bottom("main-footer")
                     .resizable(false)
                     .show_separator_line(false)
                     .frame(egui::Frame::new().fill(pal.bg).inner_margin(Margin {
@@ -94,10 +96,14 @@ impl InstallerApp {
                         right: 0,
                         top: 0,
                         bottom: 19,
-                    }))
-                    .show(ui, |ui| {
-                        self.footer(ui, &pal, actions);
-                    });
+                    }));
+                if self.folders_open {
+                    footer =
+                        footer.exact_size(expanded_folders_height(ctx.content_rect().height()));
+                }
+                footer.show(ui, |ui| {
+                    self.footer(ui, &pal, actions);
+                });
 
                 ui.add_space(22.0);
                 self.banners(ui, actions);
@@ -484,13 +490,15 @@ impl InstallerApp {
                     12.0,
                     Weight::Semibold,
                     pal.text,
-                ));
+                ))
+                .on_hover_text(format!("Released {}", pretty_date(&catalog.manifest.date)));
                 ui.label(ui::text(
-                    format!("·  {}", pretty_date(&catalog.manifest.date)),
+                    format!("·  Today, {}", today()),
                     12.0,
                     Weight::Regular,
                     pal.text_faint,
                 ));
+                ui.ctx().request_repaint_after(DATE_REFRESH);
             } else {
                 ui.label(ui::text("Loading…", 12.0, Weight::Regular, pal.text_faint));
             }
@@ -1452,7 +1460,7 @@ impl InstallerApp {
         };
         let idle = self.job.is_none();
 
-        ui.add_space(12.0);
+        ui.add_space(if self.folders_open { 8.0 } else { 12.0 });
         let (rect, response) = ui.allocate_exact_size(
             Vec2::new(ui.available_width(), FOLDERS_ROW_HEIGHT),
             Sense::click(),
@@ -1496,10 +1504,15 @@ impl InstallerApp {
             Weight::Semibold.font(12.0),
             pal.text,
         );
+        let subtitle = if self.folders_open {
+            "New installs go here; installed suites update in place"
+        } else {
+            "Folders for VST3, CLAP and user guides"
+        };
         text_painter.text(
             Pos2::new(text_x, rect.top() + 26.0),
             Align2::LEFT_TOP,
-            "Standard VST3, CLAP and user-guide locations",
+            subtitle,
             Weight::Regular.font(12.0),
             pal.text_faint,
         );
@@ -1524,31 +1537,22 @@ impl InstallerApp {
             return;
         }
 
-        ui.add_space(8.0);
+        ui.add_space(6.0);
         egui::Frame::new()
             .fill(pal.surface)
             .stroke(Stroke::new(1.0, pal.line))
             .corner_radius(CornerRadius::same(9))
-            .inner_margin(Margin::same(10))
+            .inner_margin(Margin::same(8))
             .show(ui, |ui| {
                 ScrollArea::vertical()
                     .id_salt("folder-settings-scroll")
-                    .max_height(220.0)
-                    .auto_shrink([false, true])
+                    .max_height(ui.available_height().max(0.0))
+                    .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.add(
-                            Label::new(ui::text(
-                                "New installs go to these folders. Installed suites are updated where they already are.",
-                                12.0,
-                                Weight::Regular,
-                                pal.text_muted,
-                            ))
-                            .wrap(),
-                        );
-                        ui.add_space(4.0);
                         egui::Grid::new("folders")
                             .num_columns(3)
-                            .spacing([10.0, 4.0])
+                            .min_row_height(26.0)
+                            .spacing([12.0, 4.0])
                             .show(ui, |ui| {
                                 for kind in FolderKind::ALL {
                                     let dir = dirs.get(kind);
@@ -1561,7 +1565,7 @@ impl InstallerApp {
                                             Weight::Regular,
                                             pal.text_muted,
                                         ))
-                                        .wrap(),
+                                        .extend(),
                                     )
                                     .on_hover_text(if is_standard {
                                         "The standard folder"
@@ -2084,6 +2088,26 @@ fn short_status(status: &SuiteStatus) -> (&'static str, SuiteTone) {
     }
 }
 
+/// The open install-folder drawer takes a quarter of the window, with a floor that keeps all
+/// three folder rows readable at the minimum supported window height.
+fn expanded_folders_height(window_height: f32) -> f32 {
+    (window_height * 0.25).max(190.0)
+}
+
+fn local_now() -> time::OffsetDateTime {
+    time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc())
+}
+
+fn today() -> String {
+    let now = local_now();
+    pretty_date(&format!(
+        "{:04}-{:02}-{:02}",
+        now.year(),
+        u8::from(now.month()),
+        now.day()
+    ))
+}
+
 fn pretty_date(date: &str) -> String {
     let Some(date_part) = date.get(0..10) else {
         return date.to_owned();
@@ -2195,6 +2219,7 @@ mod tests {
                     for action in actions {
                         match action {
                             UiAction::SetTheme(mode) => app.set_theme(ui.ctx(), mode),
+                            UiAction::DismissSettingsError => app.settings_error = None,
                             UiAction::Run(action) if matches!(action, Action::Install(_)) => {
                                 app.install_confirm = Some(action);
                                 ui.ctx().request_repaint();
@@ -2209,6 +2234,48 @@ mod tests {
                 },
                 app,
             )
+    }
+
+    #[test]
+    fn the_open_folder_drawer_is_sized_to_the_window() {
+        assert_eq!(expanded_folders_height(860.0), 215.0);
+        assert_eq!(expanded_folders_height(1040.0), 260.0);
+        // At the minimum window height the floor keeps all three folder rows visible.
+        assert_eq!(expanded_folders_height(680.0), 190.0);
+    }
+
+    #[test]
+    fn dates_are_rendered_as_day_month_year() {
+        assert_eq!(pretty_date("2026-12-25T09:30:00Z"), "25 Dec 2026");
+        assert_eq!(pretty_date("2026-01-05"), "5 Jan 2026");
+        assert_eq!(pretty_date("not-a-date"), "not-a-date");
+    }
+
+    #[test]
+    fn a_settings_error_can_be_dismissed() {
+        let mut app = test_app();
+        app.settings_error = Some(
+            "Could not save the theme: Could not write settings.json.tmp: Access is denied. \
+             (os error 5)"
+                .to_owned(),
+        );
+        let mut harness = harness(app);
+        harness.run();
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Button, "Dismiss error")
+                .is_some()
+        );
+        harness
+            .get_by_role_and_label(Role::Button, "Dismiss error")
+            .click();
+        harness.run();
+        assert!(harness.state().settings_error.is_none());
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Button, "Dismiss error")
+                .is_none()
+        );
     }
 
     #[test]
