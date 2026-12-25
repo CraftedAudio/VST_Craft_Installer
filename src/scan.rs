@@ -325,6 +325,37 @@ mod tests {
     }
 
     #[test]
+    fn stops_at_the_search_depth_limit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dirs = dirs(tmp.path());
+        let suite = suite();
+        let plugin = &suite.plugins[0].name;
+        let mut deepest = dirs.vst3.clone();
+        for level in 0..MAX_SEARCH_DEPTH {
+            deepest.push(format!("level-{level}"));
+        }
+        let deepest_plugin = deepest.join(format!("{plugin}.vst3"));
+        touch(&deepest_plugin);
+
+        let found = scan(
+            std::slice::from_ref(&suite),
+            Platform::current(),
+            std::slice::from_ref(&dirs),
+        );
+        assert_eq!(found.for_suite(&suite.id).len(), 1);
+        assert_eq!(found.for_suite(&suite.id)[0].path, deepest_plugin);
+
+        // At the limit the directory itself is inspected, but its child directories are not.
+        touch(&deepest.join("too-deep").join(format!("{plugin}.vst3")));
+        let found = scan(
+            std::slice::from_ref(&suite),
+            Platform::current(),
+            std::slice::from_ref(&dirs),
+        );
+        assert_eq!(found.for_suite(&suite.id).len(), 1);
+    }
+
+    #[test]
     fn search_root_sets_include_configured_standard_and_remembered_folders() {
         let tmp = tempfile::tempdir().unwrap();
         let standard = dirs(&tmp.path().join("standard"));

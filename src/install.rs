@@ -381,6 +381,22 @@ mod tests {
         );
     }
 
+    #[test]
+    fn rejects_archive_paths_that_escape_the_install_roots() {
+        let d = dirs(Path::new("/x"));
+        for entry in [
+            "../Escape.vst3",
+            "Suite/../../Escape.vst3",
+            "/absolute/Escape.vst3",
+        ] {
+            assert_eq!(
+                map_entry(Path::new(entry), "Suite", &d),
+                None,
+                "{entry} must not map outside the install roots"
+            );
+        }
+    }
+
     fn make_zip(path: &Path, files: &[(&str, &str)]) {
         let mut w = zip::ZipWriter::new(File::create(path).unwrap());
         let opts = zip::write::SimpleFileOptions::default();

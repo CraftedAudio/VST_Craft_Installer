@@ -87,6 +87,15 @@ mod tests {
         assert_eq!(loaded.install_dirs(&standard), custom);
         assert_eq!(loaded.theme, Some(ThemeMode::Dark));
 
+        // Saving twice replaces the existing settings file (and keeps the folder choice).
+        let light = Settings {
+            theme: Some(ThemeMode::Light),
+            ..loaded
+        };
+        light.save_to(dir.path()).unwrap();
+        let loaded = Settings::load_from(dir.path()).unwrap();
+        assert_eq!(loaded, light);
+
         // Older files contain only `folders` and still load.
         let old = serde_json::json!({ "folders": custom });
         let loaded: Settings = serde_json::from_value(old).unwrap();

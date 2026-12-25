@@ -265,6 +265,7 @@ pub fn state_dir() -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn data_dirs_only_for_plain_names() {
@@ -277,5 +278,35 @@ mod tests {
                 "{bad:?} must not give a folder"
             );
         }
+    }
+
+    #[test]
+    fn standard_folders_follow_platform_conventions() {
+        let dirs = InstallDirs::standard().unwrap();
+        assert_eq!(dirs.guides.file_name().unwrap(), "Crafted Audio");
+
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(dirs.vst3.file_name().unwrap(), "VST3");
+            assert_eq!(dirs.clap.file_name().unwrap(), "CLAP");
+            assert!(dirs.guides.ends_with(Path::new("Documents").join(VENDOR)));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            assert!(dirs.vst3.ends_with("Library/Audio/Plug-Ins/VST3"));
+            assert!(dirs.clap.ends_with("Library/Audio/Plug-Ins/CLAP"));
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        {
+            let home = dirs::home_dir().unwrap();
+            assert_eq!(dirs.vst3, home.join(".vst3"));
+            assert_eq!(dirs.clap, home.join(".clap"));
+        }
+    }
+
+    #[test]
+    fn state_dir_is_scoped_to_the_vendor_and_app() {
+        let dir = state_dir().unwrap();
+        assert!(dir.ends_with(Path::new(VENDOR).join(crate::config::APP_NAME)));
     }
 }

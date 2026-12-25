@@ -49,6 +49,21 @@ fn parses_v0_3_0() {
 }
 
 #[test]
+fn every_suite_ships_for_all_supported_platforms() {
+    let m = fixture();
+    for suite in &m.suites {
+        for platform in [Platform::Windows, Platform::MacOs, Platform::Linux] {
+            let download = suite
+                .download_for(platform)
+                .unwrap_or_else(|| panic!("{} has no {} download", suite.id, platform.key()));
+            assert!(download.size > 0, "{}/{}", suite.id, platform.key());
+            assert_eq!(download.sha256.len(), 64, "{}/{}", suite.id, platform.key());
+            assert!(download.url.starts_with("https://"));
+        }
+    }
+}
+
+#[test]
 fn rejects_other_schemas() {
     let text = include_str!("fixtures/manifest.json").replacen("\"schema\": 1", "\"schema\": 2", 1);
     let err = Manifest::parse(&text).unwrap_err().to_string();
