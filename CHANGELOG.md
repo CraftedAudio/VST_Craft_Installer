@@ -26,14 +26,16 @@ are on the review branch and have not yet been published as an installer release
 
 ### Changed
 
-- The installer's interface now comes from the product crate `vn-installer-ui` in
-  [`vecnode/vn-core`](https://github.com/vecnode/vn-core). The rack layout, palette,
-  controls, banners and dialogs live there; this repository keeps the catalogue, files,
-  downloads, worker threads, policy and a small adapter from installer state to
-  `InstallerView` and from returned `Intent` values to validated operations. Selection,
-  search and open-drawer state moved into the crate, while preview decoding and all product
-  content stay here. The dark, light, install-all and expanded-folder reference captures
-  remain byte-for-byte identical.
+- The installer's interface is the product crate `vn-installer-ui`, vendored in this repository
+  at [`crates/vn-installer-ui`](crates/vn-installer-ui/README.md) from
+  [`vecnode/vn-core`](https://github.com/vecnode/vn-core) tag `v0.8.0`. The rack layout,
+  palette, controls, banners and dialogs are in-repo code again; building the installer needs
+  no vn-core checkout, tag or network access to that repository. The repository also keeps the
+  catalogue, files, downloads, worker threads, policy and a small adapter from installer state
+  to `InstallerView` and from returned `Intent` values to validated operations. Selection,
+  search and open-drawer state live in the crate, while preview decoding and all product
+  content stay in `src/` and `assets/`. The dark, light, install-all and expanded-folder
+  reference captures remain byte-for-byte identical.
 - The top bar shows **today's local date**, refreshed while the app stays open; the release date
   moved to the release tag's tooltip.
 - Normal launches open maximized and fit the interface scale to the real window size; restored

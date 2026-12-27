@@ -15,9 +15,10 @@ released changes are listed in [CHANGELOG](CHANGELOG.md).
 - Installer self-updates come from the latest `CraftedAudio/VST_Craft_Installer` release.
 - The UI and file writes never wait on the network: downloads, checks, scans and updates run on
   worker threads.
-- The visual interface is the product crate `vn-installer-ui` from `vecnode/vn-core`, pinned
-  to tag `v0.8.0`. This repository keeps the domain, policy, workers and a small view/intent
-  adapter; it does not carry the rack layout or theme source.
+- The visual interface is the product crate `vn-installer-ui`, vendored in this repository at
+  [`crates/vn-installer-ui`](crates/vn-installer-ui) from `vecnode/vn-core` tag `v0.8.0`.
+  The installer depends on it by path, not on vn-core: the rack layout and theme source sit
+  beside the domain, policy, workers and the view/intent adapter, all in this repository.
 
 ## Runtime and data flow
 
@@ -104,6 +105,8 @@ src/
   selfupdate.rs     installer self-update
   logos.rs          embedded VST_Craft, Crafted Audio and suite emblems
   config.rs         repositories, optional token and environment overrides
+crates/
+  vn-installer-ui/  in-repo interface crate: rack layout, palette, controls, view and intent types
 assets/
   emblems/          square suite emblems (dark and light) for the library and headers
   previews/         58 real plug-in interface captures as WebP (1.7 MB)
@@ -118,12 +121,16 @@ tests/              integration tests; fixtures/manifest.json is the real v0.3.0
 mockups/            rack-faceplate HTML/JS design reference (not shipped in the app)
 ```
 
-The rack layout, product palette and Schibsted Grotesk asset now live in
-[`vn-core/crates/vn-installer-ui`](https://github.com/vecnode/vn-core/tree/main/crates/vn-installer-ui);
-its boundary and the cutover record are in
-[`vn-core/docs/INSTALLER-UI.md`](https://github.com/vecnode/vn-core/blob/main/docs/INSTALLER-UI.md).
-The installer's `assets/` directory still carries all product content and artwork: plug-in
-copy, previews, emblems and logos.
+The rack layout, product palette and Schibsted Grotesk font live in the in-repo
+[`crates/vn-installer-ui`](crates/vn-installer-ui/README.md) crate, copied from
+[`vn-core/crates/vn-installer-ui`](https://github.com/vecnode/vn-core/tree/v0.8.0/crates/vn-installer-ui)
+at tag `v0.8.0` (commit `f93d0e9`). Its provenance, attribution and update procedure are in the
+crate README; the original boundary and cutover record are in upstream
+[`vn-core/docs/INSTALLER-UI.md`](https://github.com/vecnode/vn-core/blob/v0.8.0/docs/INSTALLER-UI.md).
+The upstream copy is unchanged and the installer no longer depends on it. As a workspace member
+the crate is formatted, linted and tested with the installer. This repository's `assets/`
+directory still carries all product content and artwork: plug-in copy, previews, emblems and
+logos.
 
 ## Manifest and plug-in catalogue
 
@@ -206,12 +213,17 @@ Needs Rust; the version is pinned in [rust-toolchain.toml](rust-toolchain.toml) 
 it on the first build.
 
 ```sh
-cargo run              # debug build, opens the window
-cargo run -- --list    # print every suite's status without a window
-cargo test             # unit, UI and manifest tests
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
+cargo run                           # debug build, opens the window
+cargo run -- --list                 # print every suite's status without a window
+cargo test --workspace              # installer and vn-installer-ui unit, UI and manifest tests
+cargo fmt --check                   # checks formatting across the workspace
+cargo clippy --workspace --all-targets -- -D warnings
 ```
+
+The installer has no vn-core dependency: the interface is the path dependency
+`crates/vn-installer-ui`, a workspace member, and no tag, checkout or network access to
+`vecnode/vn-core` is needed to build it. A plain `cargo test` or `cargo clippy` without
+`--workspace` covers only the installer package, so CI passes `--workspace`.
 
 On Windows, debug builds run as the current user so `cargo run` works from a normal terminal.
 Installing still needs admin, so start the terminal as administrator to test installs. Release

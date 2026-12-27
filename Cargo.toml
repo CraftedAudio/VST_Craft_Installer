@@ -1,3 +1,10 @@
+[workspace]
+# The installer's interface crate is vendored in this repository (crates/vn-installer-ui)
+# so the installer has no external vn-core dependency. As a workspace member it is
+# formatted, linted and tested alongside the installer.
+members = ["crates/vn-installer-ui"]
+resolver = "3"
+
 [package]
 name = "vst-craft-installer"
 version = "0.2.0"
@@ -25,7 +32,8 @@ sysinfo = "0.40.4"
 tempfile = "3.27.0"
 time = { version = "0.3.55", features = ["local-offset"] }
 ureq = { version = "3.5.2", features = ["json"] }
-vn-installer-ui = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-installer-ui" }
+# In-repo copy of the vn-core v0.8.0 interface crate; no vn-core checkout is needed.
+vn-installer-ui = { path = "crates/vn-installer-ui" }
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 # Start menu / desktop shortcuts and the Settings > Apps entry (already in the build through sysinfo).
@@ -38,6 +46,11 @@ winresource = "0.1.34"
 
 # Optimise dependencies in debug builds too: PNG decoding and the UI are slow unoptimised.
 [profile.dev.package."*"]
+opt-level = 2
+
+# The UI is a workspace member now, so the "*" glob above no longer covers it; keep it
+# optimised in debug builds as it was when it was a dependency.
+[profile.dev.package.vn-installer-ui]
 opt-level = 2
 
 [profile.release]

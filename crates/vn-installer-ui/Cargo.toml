@@ -1,0 +1,32 @@
+# Vendored from vecnode/vn-core v0.8.0: crates/vn-installer-ui, commit
+# f93d0e967290b421fb001eb81d5ca7f8a20f0957. This repository owns the copy now; the
+# installer depends on it by path and needs no vn-core checkout. See README.md.
+[package]
+name = "vn-installer-ui"
+version = "0.8.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+repository = "https://github.com/CraftedAudio/VST_Craft_Installer"
+description = "The VST Craft Installer's product-specific egui interface: borrowed view data in, installer intents out"
+publish = false
+
+# The lint set the crate was developed under in vn-core, kept beside the code it governs.
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+manual_let_else = "warn"
+redundant_else = "warn"
+semicolon_if_nothing_returned = "warn"
+
+[dependencies]
+egui = "0.37.0"

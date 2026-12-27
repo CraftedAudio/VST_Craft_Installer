@@ -1,0 +1,6 @@
+# The formatting this crate was written with in vn-core. Kept beside the code so
+# `cargo fmt --check` at the workspace root does not reflow the vendored source.
+edition = "2024"
+max_width = 110
+use_field_init_shorthand = true
+use_try_shorthand = true
