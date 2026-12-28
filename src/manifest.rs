@@ -1,6 +1,6 @@
 //! The `manifest.json` attached to every VST_Craft release (schema 1).
 //!
-//! Written by `tools/release/manifest.py` in the VST_Craft repo. A real copy from v0.1.0 lives in
+//! Written by `tools/release/manifest.py` in the VST_Craft repo. A real copy from v0.3.0 lives in
 //! `tests/fixtures/manifest.json`.
 
 use std::collections::BTreeMap;

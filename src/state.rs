@@ -118,5 +118,11 @@ mod tests {
         let loaded = InstalledState::load_from(dir.path()).unwrap();
         assert_eq!(loaded, state);
         assert!(!loaded.suites["folkvang"].any_present());
+
+        // A later save replaces the existing file without losing the record.
+        state.suites.get_mut("folkvang").unwrap().version = "0.2.0".into();
+        state.save_to(dir.path()).unwrap();
+        let loaded = InstalledState::load_from(dir.path()).unwrap();
+        assert_eq!(loaded, state);
     }
 }

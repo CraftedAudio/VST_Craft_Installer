@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "version": "0.1.0",
-  "tag": "v0.1.0",
-  "commit": "a97a43cb022b60b1a1335a1bf44318cf8032abe1",
-  "date": "2026-11-29T02:02:02Z",
+  "version": "0.3.0",
+  "tag": "v0.3.0",
+  "commit": "5c7c336aaf58a3bbb9c2c68ba6b42e5c9b9577bd",
+  "date": "2026-12-18T05:01:08Z",
   "repository": "CraftedAudio/VST_Craft",
   "suites": [
     {
@@ -19,6 +19,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -31,6 +32,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -43,6 +45,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -55,6 +58,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -67,6 +71,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -81,16 +86,22 @@
       ],
       "downloads": {
         "windows": {
-          "asset": "Aldebaran-Audio-Windows-v0.1.0.zip",
-          "size": 35662729,
-          "sha256": "4ea2ef2d5a2efab4ae17fab6aac10c7fd508208b76ce1eacb7455d74e6e50870",
-          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Aldebaran-Audio-Windows-v0.1.0.zip"
+          "asset": "Aldebaran-Audio-Windows-v0.3.0.zip",
+          "size": 35799508,
+          "sha256": "d02f90413cb980914411c1e0c000b89029ca91b9a457120e085b4ba7fb341942",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/Aldebaran-Audio-Windows-v0.3.0.zip"
         },
         "macos": {
-          "asset": "Aldebaran-Audio-macOS-v0.1.0.zip",
-          "size": 63275691,
-          "sha256": "abe2ca5bcdf9e9f4027f5c993621412175d1101b39430d9d5db869501bf9fe20",
-          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Aldebaran-Audio-macOS-v0.1.0.zip"
+          "asset": "Aldebaran-Audio-macOS-v0.3.0.zip",
+          "size": 63424790,
+          "sha256": "1f74d612ec58b229d321e5325f1088fef96b3a34bda090286b12bcc8e9870fc1",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/Aldebaran-Audio-macOS-v0.3.0.zip"
+        },
+        "linux": {
+          "asset": "Aldebaran-Audio-Linux-v0.3.0.zip",
+          "size": 41487068,
+          "sha256": "5dac388837b525c90f0958676da437ec0abc5f58c40e36dff58a032e98130c61",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/Aldebaran-Audio-Linux-v0.3.0.zip"
         }
       }
     },
@@ -107,6 +118,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -119,6 +131,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -131,6 +144,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -143,16 +157,22 @@
       ],
       "downloads": {
         "windows": {
-          "asset": "Audio-Crew-Windows-v0.1.0.zip",
-          "size": 22962386,
-          "sha256": "d72e4019d3895682887d71375e005318b82e386c864f84e081d3a508492c38b0",
-          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Audio-Crew-Windows-v0.1.0.zip"
+          "asset": "Audio-Crew-Windows-v0.3.0.zip",
+          "size": 23056738,
+          "sha256": "3086dbeaadb617e91b20187fd3d0d65feae9a251c183570ef33d49ef78474d66",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/Audio-Crew-Windows-v0.3.0.zip"
         },
         "macos": {
-          "asset": "Audio-Crew-macOS-v0.1.0.zip",
-          "size": 40093860,
-          "sha256": "09063faab4248b5d50c80804f97fa88df3d7211b417abada9688d140696338e6",
-          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Audio-Crew-macOS-v0.1.0.zip"
+          "asset": "Audio-Crew-macOS-v0.3.0.zip",
+          "size": 40196878,
+          "sha256": "495b11a153cf6712b17db344e9bd7f472615f4237fc915b0433cf6add3e8cdf6",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/Audio-Crew-macOS-v0.3.0.zip"
+        },
+        "linux": {
+          "asset": "Audio-Crew-Linux-v0.3.0.zip",
+          "size": 26630738,
+          "sha256": "f59d5244ee79dc7dbf388733140b76232f2edf55af6d44f43609bd4146f4aa48",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/Audio-Crew-Linux-v0.3.0.zip"
         }
       }
     },
@@ -169,6 +189,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -181,6 +202,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -193,6 +215,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -205,6 +228,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -217,6 +241,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -229,6 +254,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -241,6 +267,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -253,6 +280,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -265,6 +293,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -277,6 +306,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -289,6 +319,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -301,6 +332,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -313,6 +345,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -325,6 +358,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -337,6 +371,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -349,6 +384,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -361,6 +397,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -373,6 +410,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -385,6 +423,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -397,6 +436,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -409,6 +449,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -421,6 +462,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -433,6 +475,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -445,6 +488,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -457,6 +501,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -469,6 +514,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -481,6 +527,20 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ]
+        },
+        {
+          "name": "S-Effects",
+          "series": "Session Series",
+          "formats": [
+            "clap",
+            "vst3"
+          ],
+          "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -493,6 +553,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -505,6 +566,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -517,6 +579,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -529,6 +592,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -541,6 +605,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -553,6 +618,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -565,6 +631,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -577,6 +644,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -589,6 +657,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -601,6 +670,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -634,6 +704,7 @@
         "G-TubeMini User Guide.pdf",
         "S-BigVocal User Guide.pdf",
         "S-Channel User Guide.pdf",
+        "S-Effects User Guide.pdf",
         "S-Space User Guide.pdf",
         "S-Stack User Guide.pdf",
         "S-Tame User Guide.pdf",
@@ -647,16 +718,22 @@
       ],
       "downloads": {
         "windows": {
-          "asset": "Breakers-Audio-Windows-v0.1.0.zip",
-          "size": 243262427,
-          "sha256": "3e63724fdb6c47173e5e95f96245658b85a95cdee22c5eacfef6ae14c5f088de",
-          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Breakers-Audio-Windows-v0.1.0.zip"
+          "asset": "Breakers-Audio-Windows-v0.3.0.zip",
+          "size": 250546518,
+          "sha256": "82b273a8bb21bab16d81a58ff01877187d84ae809007f409b9e2da81572882d3",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/Breakers-Audio-Windows-v0.3.0.zip"
         },
         "macos": {
-          "asset": "Breakers-Audio-macOS-v0.1.0.zip",
-          "size": 434106623,
-          "sha256": "5b469da0f0c07680438497a8f6766013ab53e92c783a83d255fd2752f5f0c4d1",
-          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Breakers-Audio-macOS-v0.1.0.zip"
+          "asset": "Breakers-Audio-macOS-v0.3.0.zip",
+          "size": 446708536,
+          "sha256": "f9b4451f30049db1e0b4f65d04fce2b91e95b32912cc82298b6408ea723decad",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/Breakers-Audio-macOS-v0.3.0.zip"
+        },
+        "linux": {
+          "asset": "Breakers-Audio-Linux-v0.3.0.zip",
+          "size": 292003378,
+          "sha256": "972df124abb5bdb9b21782f164c4d8770292b5986395952404e2f2601ff0cddf",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/Breakers-Audio-Linux-v0.3.0.zip"
         }
       }
     },
@@ -673,6 +750,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -685,6 +763,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -697,6 +776,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -709,6 +789,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -721,6 +802,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -733,6 +815,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -745,6 +828,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -757,6 +841,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -769,6 +854,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -787,16 +873,22 @@
       ],
       "downloads": {
         "windows": {
-          "asset": "FantasticPlugins-Windows-v0.1.0.zip",
-          "size": 63719499,
-          "sha256": "ff4a3c15f1dff765c98dd01b8ebd27250b2797ab70479f88620843703f4d9eba",
-          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/FantasticPlugins-Windows-v0.1.0.zip"
+          "asset": "FantasticPlugins-Windows-v0.3.0.zip",
+          "size": 65572037,
+          "sha256": "5d85f9480eda7ea85ff1dd46abb8e7c0a20e6e72b501bb6f41cd5fcdbbd382e0",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/FantasticPlugins-Windows-v0.3.0.zip"
         },
         "macos": {
-          "asset": "FantasticPlugins-macOS-v0.1.0.zip",
-          "size": 113572745,
-          "sha256": "790d04fbb2ee36733379b7f462d90e7414cc449a2e5431df28e3a5c45e4827d8",
-          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/FantasticPlugins-macOS-v0.1.0.zip"
+          "asset": "FantasticPlugins-macOS-v0.3.0.zip",
+          "size": 115739369,
+          "sha256": "ad772bb3b595e3ae896eca73c930b4104b2d08cece8d936c2f006a8b91e556a7",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/FantasticPlugins-macOS-v0.3.0.zip"
+        },
+        "linux": {
+          "asset": "FantasticPlugins-Linux-v0.3.0.zip",
+          "size": 75324071,
+          "sha256": "51a8b917187049cba589edc6433e1b2285b53f533d459e8a645fdf70dca3fac7",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/FantasticPlugins-Linux-v0.3.0.zip"
         }
       }
     },
@@ -813,6 +905,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -823,16 +916,22 @@
       ],
       "downloads": {
         "windows": {
-          "asset": "Folkvang-Audio-Windows-v0.1.0.zip",
-          "size": 6999094,
-          "sha256": "7574844b269955363e40148556f274ab7d7293d8f80423f47098f20710c29f76",
-          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Folkvang-Audio-Windows-v0.1.0.zip"
+          "asset": "Folkvang-Audio-Windows-v0.3.0.zip",
+          "size": 7016094,
+          "sha256": "b8c8a2f5aff2adfe84c0dd2082075677f2f50940d552065d7ee59280520717d8",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/Folkvang-Audio-Windows-v0.3.0.zip"
         },
         "macos": {
-          "asset": "Folkvang-Audio-macOS-v0.1.0.zip",
-          "size": 12190364,
-          "sha256": "65b7841be6c8e2abbf963e5e60ed8d3c693ec57f9c5bfa95cc230143cac583d5",
-          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Folkvang-Audio-macOS-v0.1.0.zip"
+          "asset": "Folkvang-Audio-macOS-v0.3.0.zip",
+          "size": 12209918,
+          "sha256": "b1dcc6cc8492e9c1f54e2b5c392402b8a45a143e22b766cb6ff647e80ae9d1ed",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/Folkvang-Audio-macOS-v0.3.0.zip"
+        },
+        "linux": {
+          "asset": "Folkvang-Audio-Linux-v0.3.0.zip",
+          "size": 8073114,
+          "sha256": "05081e85937ffac82f756e80a10ee0e70e447fb9714e79a386bf19d602d59ff1",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/Folkvang-Audio-Linux-v0.3.0.zip"
         }
       }
     },
@@ -849,6 +948,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -861,6 +961,7 @@
             "vst3"
           ],
           "platforms": [
+            "linux",
             "macos",
             "windows"
           ]
@@ -872,16 +973,22 @@
       ],
       "downloads": {
         "windows": {
-          "asset": "Nucleon-Audio-Windows-v0.1.0.zip",
-          "size": 21635130,
-          "sha256": "fa9fc9310f1756b58c5b1ab5550a405b6d9d4475f1eca34062f7ebb3971e5d5c",
-          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Nucleon-Audio-Windows-v0.1.0.zip"
+          "asset": "Nucleon-Audio-Windows-v0.3.0.zip",
+          "size": 21800685,
+          "sha256": "260d65980e9cb655603d09944d131c5fb2f738c271893a3a83088482b0e69fd5",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/Nucleon-Audio-Windows-v0.3.0.zip"
         },
         "macos": {
-          "asset": "Nucleon-Audio-macOS-v0.1.0.zip",
-          "size": 34510710,
-          "sha256": "0c7a3098ec3a5f254c1b7bd042973fe88c793dab73b45424271f7949cfdfc4d0",
-          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.1.0/Nucleon-Audio-macOS-v0.1.0.zip"
+          "asset": "Nucleon-Audio-macOS-v0.3.0.zip",
+          "size": 34677541,
+          "sha256": "0a997ef03fa9e13b7e5ce99ae54c2bf6882e77d08945fb0bf3d56fa81947d23b",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/Nucleon-Audio-macOS-v0.3.0.zip"
+        },
+        "linux": {
+          "asset": "Nucleon-Audio-Linux-v0.3.0.zip",
+          "size": 24479169,
+          "sha256": "1f4b834ff2ba3df85f7ef4ab62847f0494fd01626a1178c04bb565c27354e905",
+          "url": "https://github.com/CraftedAudio/VST_Craft/releases/download/v0.3.0/Nucleon-Audio-Linux-v0.3.0.zip"
         }
       }
     }

@@ -21,7 +21,7 @@ pub fn crafted_audio_png(dark: bool) -> &'static [u8] {
     if dark {
         include_bytes!("../assets/brand/crafted-audio-dark.png")
     } else {
-        include_bytes!("../assets/brand/crafted-audio-light.png")
+        include_bytes!("../assets/brand/crafted-audio-light-alpha.png")
     }
 }
 
@@ -125,6 +125,29 @@ pub fn png(suite_id: &str, dark: bool) -> Option<&'static [u8]> {
         };
     }
     logos!(
+        "aldebaran",
+        "audiocrew",
+        "breakers",
+        "fantastic",
+        "folkvang",
+        "nucleon"
+    )
+}
+
+/// PNG bytes for a suite's square emblem, used in the compact side bar and suite header.
+pub fn emblem_png(suite_id: &str, dark: bool) -> Option<&'static [u8]> {
+    macro_rules! emblems {
+        ($($id:literal),*) => {
+            match (suite_id, dark) {
+                $(
+                    ($id, true) => Some(include_bytes!(concat!("../assets/emblems/", $id, "-dark.png")).as_slice()),
+                    ($id, false) => Some(include_bytes!(concat!("../assets/emblems/", $id, "-light.png")).as_slice()),
+                )*
+                _ => None,
+            }
+        };
+    }
+    emblems!(
         "aldebaran",
         "audiocrew",
         "breakers",

@@ -123,6 +123,83 @@ impl InstallDirs {
     }
 }
 
+/// The folders new installs go to, followed by the other system-wide locations hosts commonly
+/// scan. Detection uses all of them; new installs still go to `standard` (or the user's choice).
+///
+/// The extras are deliberately only well-known VST3/CLAP roots. This is not a whole-disk search.
+pub fn platform_search_dirs(standard: &InstallDirs) -> Vec<InstallDirs> {
+    let mut sets = vec![standard.clone()];
+    let mut add = |vst3: PathBuf, clap: PathBuf| {
+        if !sets
+            .iter()
+            .any(|dirs| dirs.vst3 == vst3 && dirs.clap == clap)
+        {
+            sets.push(InstallDirs {
+                vst3,
+                clap,
+                guides: standard.guides.clone(),
+            });
+        }
+    };
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let common = PathBuf::from(local).join("Programs").join("Common");
+            add(common.join("VST3"), common.join("CLAP"));
+        }
+        let common = std::env::var_os("CommonProgramFiles(x86)")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)\Common Files"));
+        add(common.join("VST3"), common.join("CLAP"));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let plugins = PathBuf::from("/Library/Audio/Plug-Ins");
+        add(plugins.join("VST3"), plugins.join("CLAP"));
+        add(
+            PathBuf::from("/Network/Library/Audio/Plug-Ins/VST3"),
+            standard.clap.clone(),
+        );
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        add(PathBuf::from("/usr/lib64/vst3"), standard.clap.clone());
+        add(
+            PathBuf::from("/usr/lib/vst3"),
+            PathBuf::from("/usr/lib/clap"),
+        );
+        add(
+            PathBuf::from("/usr/local/lib64/vst3"),
+            standard.clap.clone(),
+        );
+        add(
+            PathBuf::from("/usr/local/lib/vst3"),
+            PathBuf::from("/usr/local/lib/clap"),
+        );
+    }
+
+    // Hosts are expected to honour CLAP_PATH, and many VST3 hosts also support VST3_PATH.
+    // Entries are separated with the platform's normal path-list separator (`;` on Windows).
+    let env_paths = |name: &str| -> Vec<PathBuf> {
+        std::env::var_os(name)
+            .map(|value| {
+                std::env::split_paths(&value)
+                    .filter(|path| !path.as_os_str().is_empty())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    for path in env_paths("VST3_PATH") {
+        add(path, standard.clap.clone());
+    }
+    for path in env_paths("CLAP_PATH") {
+        add(standard.vst3.clone(), path);
+    }
+
+    sets
+}
+
 /// Folders where a suite's plugins keep the user's own files, for the suite named `suite_name`.
 ///
 /// VST_Craft's plugins store presets, settings, drum kits, grooves and recorded audio (e.g.
@@ -170,7 +247,7 @@ impl FolderKind {
     }
 }
 
-/// Folder for the installer's own state (`installed.json`, `settings.json`).
+/// Machine-wide record of installed suites (`installed.json`).
 ///
 /// `<vendor>/<app>`: on Windows machine-wide (`C:\ProgramData\Crafted Audio\VST_Craft Installer`)
 /// because the plugins are installed machine-wide; elsewhere per user (macOS:
@@ -185,9 +262,19 @@ pub fn state_dir() -> Result<PathBuf> {
     Ok(base.join(VENDOR).join(crate::config::APP_NAME))
 }
 
+/// The signed-in user's preferences (`settings.json`): theme and folders for new installs.
+///
+/// Per-user on every platform: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS
+/// and `$XDG_CONFIG_HOME` (usually `~/.config`) on Linux.
+pub fn preferences_dir() -> Result<PathBuf> {
+    let base = dirs::config_dir().context("No per-user preferences folder")?;
+    Ok(base.join(VENDOR).join(crate::config::APP_NAME))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn data_dirs_only_for_plain_names() {
@@ -200,5 +287,41 @@ mod tests {
                 "{bad:?} must not give a folder"
             );
         }
+    }
+
+    #[test]
+    fn standard_folders_follow_platform_conventions() {
+        let dirs = InstallDirs::standard().unwrap();
+        assert_eq!(dirs.guides.file_name().unwrap(), "Crafted Audio");
+
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(dirs.vst3.file_name().unwrap(), "VST3");
+            assert_eq!(dirs.clap.file_name().unwrap(), "CLAP");
+            assert!(dirs.guides.ends_with(Path::new("Documents").join(VENDOR)));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            assert!(dirs.vst3.ends_with("Library/Audio/Plug-Ins/VST3"));
+            assert!(dirs.clap.ends_with("Library/Audio/Plug-Ins/CLAP"));
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        {
+            let home = dirs::home_dir().unwrap();
+            assert_eq!(dirs.vst3, home.join(".vst3"));
+            assert_eq!(dirs.clap, home.join(".clap"));
+        }
+    }
+
+    #[test]
+    fn state_dir_is_scoped_to_the_vendor_and_app() {
+        let dir = state_dir().unwrap();
+        assert!(dir.ends_with(Path::new(VENDOR).join(crate::config::APP_NAME)));
+    }
+
+    #[test]
+    fn preferences_dir_is_per_user_and_scoped_to_the_app() {
+        let dir = preferences_dir().unwrap();
+        assert!(dir.ends_with(Path::new(VENDOR).join(crate::config::APP_NAME)));
     }
 }
