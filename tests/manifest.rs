@@ -4,7 +4,7 @@ use vst_craft_installer::catalog::{SuiteStatus, suite_status, suite_status_with_
 use vst_craft_installer::manifest::{Manifest, Platform};
 use vst_craft_installer::paths::InstallDirs;
 use vst_craft_installer::scan;
-use vst_craft_installer::state::InstalledSuite;
+use vst_craft_installer::state::{InstalledState, InstalledSuite};
 
 fn fixture() -> Manifest {
     Manifest::parse(include_str!("fixtures/manifest.json")).expect("fixture parses")
@@ -93,7 +93,17 @@ fn statuses() {
         SuiteStatus::Unavailable
     );
 
-    std::fs::create_dir_all(dirs.vst3.join("EraVerb.vst3")).unwrap();
+    // Another vendor's EraVerb.vst3 (no Folkvang ID inside) doesn't make the suite installed.
+    write_bundle(
+        &dirs.vst3.join("EraVerb.vst3"),
+        "\0com.othervendor.eraverb`",
+    );
+    assert_eq!(
+        suite_status(folkvang, &m.version, None, platform, &dirs),
+        SuiteStatus::NotInstalled
+    );
+    // Our build does.
+    write_bundle(&dirs.vst3.join("EraVerb.vst3"), ERAVERB);
     assert_eq!(
         suite_status(folkvang, &m.version, None, platform, &dirs),
         SuiteStatus::FoundOnDisk
@@ -118,7 +128,7 @@ fn statuses() {
             installed: "0.3.0".into()
         }
     );
-    std::fs::remove_dir(dirs.vst3.join("EraVerb.vst3")).unwrap();
+    std::fs::remove_dir_all(dirs.vst3.join("EraVerb.vst3")).unwrap();
     assert_eq!(
         suite_status(folkvang, &m.version, Some(&inst), platform, &dirs),
         SuiteStatus::Missing {
@@ -128,11 +138,13 @@ fn statuses() {
 
     // A stale record plus a copy found by the scanner is treated as installed (version unknown),
     // so it can be uninstalled instead of being left as an unusable "files missing" entry.
-    std::fs::create_dir_all(dirs.vst3.join("Elsewhere").join("EraVerb.vst3")).unwrap();
-    let found = scan::scan(
+    write_bundle(&dirs.vst3.join("Elsewhere").join("EraVerb.vst3"), ERAVERB);
+    let state = InstalledState::default();
+    let found = scan::scan_ours(
         std::slice::from_ref(folkvang),
         platform,
         std::slice::from_ref(&dirs),
+        &state,
     );
     let found = found.for_suite(&folkvang.id);
     let status = suite_status_with_found(folkvang, &m.version, Some(&inst), platform, found);
@@ -145,4 +157,43 @@ fn statuses() {
         }
         .can_uninstall()
     );
+}
+
+/// The bytes around EraVerb's ID in the real v0.3.0 Windows build.
+const ERAVERB: &str = "\0com.folkvangaudio.eraverb`CLAP_ID` contains";
+
+/// A VST3-style bundle whose binary holds `contents`.
+fn write_bundle(bundle: &std::path::Path, contents: &str) {
+    let binary = bundle.join("Contents/x86_64-win/plugin.vst3");
+    std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
+    std::fs::write(binary, contents).unwrap();
+}
+
+/// IDs read from the real v0.3.0 Windows binaries, one per naming pattern.
+#[test]
+fn plugin_ids_match_the_released_binaries() {
+    let m = fixture();
+    let id = |suite_id: &str, plugin: &str| {
+        let suite = m.suites.iter().find(|s| s.id == suite_id).unwrap();
+        let p = suite.plugins.iter().find(|p| p.name == plugin).unwrap();
+        p.plugin_id(&suite.name)
+    };
+    assert_eq!(id("folkvang", "EraVerb"), "com.folkvangaudio.eraverb");
+    assert_eq!(id("audiocrew", "DragTime"), "com.audiocrew.dragtime");
+    assert_eq!(id("breakers", "C-FET 76"), "com.breakersaudio.c-fet-76");
+    assert_eq!(id("breakers", "V-PEQ 1A"), "com.breakersaudio.v-peq-1a");
+    assert_eq!(id("breakers", "B-Pitch RT"), "com.breakersaudio.b-pitch-rt");
+    assert_eq!(
+        id("fantastic", "Contour EQ"),
+        "com.fantasticplugins.contour-eq"
+    );
+    assert_eq!(
+        id("aldebaran", "VocalPitch Pro"),
+        "com.aldebaranaudio.vocalpitch-pro"
+    );
+
+    // An `id` in the manifest wins over the naming rule.
+    let mut plugin = m.suites[0].plugins[0].clone();
+    plugin.id = Some("com.example.custom".into());
+    assert_eq!(plugin.plugin_id("Anything"), "com.example.custom");
 }

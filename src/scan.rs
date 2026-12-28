@@ -6,8 +6,13 @@
 //! `<VST3>/<Plugin>`. This scanner walks the configured and standard plug-in roots instead, at a
 //! bounded depth, without following symlinks. A plug-in bundle is a match in itself, so its
 //! contents are never searched for more plug-ins.
+//!
+//! A name match alone doesn't prove a plug-in is ours: another vendor can ship a `Latch.vst3`
+//! too. [`scan_ours`] and [`is_ours`] also check that the plug-in's binary contains the ID our
+//! build compiles into it ([`crate::manifest::Plugin::plugin_id`]). Copies we recorded
+//! installing are trusted without reading them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -26,6 +31,8 @@ pub struct FoundPlugin {
     pub format: Format,
     /// The manifest name that matched, kept for tooltips and diagnostics.
     pub plugin: String,
+    /// The ID our build of this plug-in contains; see [`is_ours`].
+    pub id: String,
 }
 
 /// What one scan found, keyed by suite id.
@@ -42,11 +49,103 @@ impl ScanResult {
     pub fn is_empty(&self) -> bool {
         self.suites.is_empty()
     }
+
+    /// Keeps only the matches that are ours: paths in `trusted` (recorded installs) or
+    /// plug-ins whose binary contains their ID. Another vendor's same-named plug-in is dropped.
+    pub fn keep_ours(&mut self, trusted: &BTreeSet<PathBuf>) {
+        for found in self.suites.values_mut() {
+            found.retain(|f| trusted.contains(&f.path) || is_ours(&f.path, &f.id));
+        }
+        self.suites.retain(|_, found| !found.is_empty());
+    }
+}
+
+/// [`scan`], keeping only plug-ins that are ours ([`ScanResult::keep_ours`]). Paths recorded in
+/// `installed` are trusted, so only stray copies are read.
+pub fn scan_ours(
+    suites: &[Suite],
+    platform: Platform,
+    search: &[InstallDirs],
+    installed: &InstalledState,
+) -> ScanResult {
+    let trusted: BTreeSet<PathBuf> = installed
+        .suites
+        .values()
+        .flat_map(|suite| suite.paths.iter().cloned())
+        .collect();
+    let mut result = scan(suites, platform, search);
+    result.keep_ours(&trusted);
+    result
+}
+
+/// Largest file read when looking for an ID. Plug-in binaries are a few to tens of MB.
+const MAX_ID_FILE_SIZE: u64 = 512 * 1024 * 1024;
+/// How deep inside a bundle to look for its binary (`Contents/x86_64-win/X.vst3` is 2 deep).
+const MAX_BUNDLE_DEPTH: usize = 4;
+
+/// Whether the plug-in at `path` (a file, or a bundle folder) contains `id`, i.e. it is our
+/// build and not another vendor's plug-in with the same name. Unreadable files count as not
+/// ours, so they are never deleted on a guess.
+pub fn is_ours(path: &Path, id: &str) -> bool {
+    let id = id.as_bytes();
+    // `metadata` follows a top-level symlink so a linked copy can be checked; links inside
+    // a bundle are not followed.
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => bundle_contains(path, id, 0),
+        Ok(meta) if meta.is_file() => file_contains(path, meta.len(), id),
+        _ => false,
+    }
+}
+
+fn bundle_contains(dir: &Path, id: &[u8], depth: usize) -> bool {
+    let Ok(read) = fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in read.flatten() {
+        let Ok(meta) = fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
+        let found = if meta.is_file() {
+            file_contains(&entry.path(), meta.len(), id)
+        } else if meta.is_dir() && depth < MAX_BUNDLE_DEPTH {
+            bundle_contains(&entry.path(), id, depth + 1)
+        } else {
+            false
+        };
+        if found {
+            return true;
+        }
+    }
+    false
+}
+
+fn file_contains(path: &Path, len: u64, id: &[u8]) -> bool {
+    if len > MAX_ID_FILE_SIZE {
+        return false;
+    }
+    fs::read(path).is_ok_and(|bytes| contains_id(&bytes, id))
+}
+
+/// Finds `id` not followed by another ID character, so `com.x.b-pitch` doesn't match inside
+/// `com.x.b-pitch-rt`. The byte before isn't checked: compilers pack strings with no
+/// separator, and in our builds the ID is followed by nih-plug's "`CLAP_ID`" message.
+fn contains_id(bytes: &[u8], id: &[u8]) -> bool {
+    if id.is_empty() || bytes.len() < id.len() {
+        return false;
+    }
+    let continues_id = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_".contains(&b);
+    bytes.windows(id.len()).enumerate().any(|(at, window)| {
+        window == id
+            && bytes
+                .get(at + id.len())
+                .is_none_or(|&next| !continues_id(next))
+    })
 }
 
 struct Target {
     suite: String,
     plugin: String,
+    id: String,
     format: Format,
 }
 
@@ -98,6 +197,7 @@ pub fn scan(suites: &[Suite], platform: Platform, search: &[InstallDirs]) -> Sca
                 targets.entry(file_name).or_default().push(Target {
                     suite: suite.id.clone(),
                     plugin: plugin.name.clone(),
+                    id: plugin.plugin_id(&suite.name),
                     format,
                 });
             }
@@ -155,6 +255,7 @@ fn visit(
                         path: entry.path(),
                         format: target.format,
                         plugin: target.plugin.clone(),
+                        id: target.id.clone(),
                     });
             }
             continue;
@@ -353,6 +454,121 @@ mod tests {
             std::slice::from_ref(&dirs),
         );
         assert_eq!(found.for_suite(&suite.id).len(), 1);
+    }
+
+    #[test]
+    fn ids_match_whole_and_not_as_a_prefix_of_a_longer_id() {
+        let id = b"com.breakersaudio.b-pitch";
+        // As in our builds: NUL before, nih-plug's message right after.
+        assert!(contains_id(b"\0com.breakersaudio.b-pitch`CLAP_ID`", id));
+        assert!(
+            contains_id(b"xx com.breakersaudio.b-pitch", id),
+            "at the end"
+        );
+        assert!(
+            contains_id(b"Audiocom.breakersaudio.b-pitch\0", id),
+            "packed before"
+        );
+        assert!(!contains_id(b"\0com.breakersaudio.b-pitch-rt\0", id));
+        assert!(!contains_id(b"\0com.breakersaudio.b-pitch2\0", id));
+        assert!(!contains_id(b"\0com.breakersaudio.b-pitc\0", id));
+        assert!(!contains_id(b"", id));
+        assert!(!contains_id(b"anything", b""));
+    }
+
+    #[test]
+    fn only_bundles_and_files_with_our_id_are_ours() {
+        let tmp = tempfile::tempdir().unwrap();
+        let id = "com.folkvangaudio.eraverb";
+
+        // A bundle with the binary two folders down (Contents/x86_64-win/EraVerb.vst3).
+        let bundle = tmp.path().join("EraVerb.vst3");
+        let binary = bundle
+            .join("Contents")
+            .join("x86_64-win")
+            .join("EraVerb.vst3");
+        fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        fs::write(&binary, b"\0com.folkvangaudio.eraverb`CLAP_ID`").unwrap();
+        assert!(is_ours(&bundle, id));
+
+        // The same name from another vendor, as a bundle and as a single file.
+        let other = tmp.path().join("other").join("EraVerb.vst3");
+        let other_binary = other
+            .join("Contents")
+            .join("x86_64-win")
+            .join("EraVerb.vst3");
+        fs::create_dir_all(other_binary.parent().unwrap()).unwrap();
+        fs::write(&other_binary, b"\0com.someoneelse.eraverb\0Some Vendor").unwrap();
+        assert!(!is_ours(&other, id));
+        let clap = tmp.path().join("EraVerb.clap");
+        fs::write(&clap, b"\0com.folkvangaudio.eraverb-lite\0").unwrap();
+        assert!(!is_ours(&clap, id), "a longer ID is someone else's plug-in");
+        fs::write(&clap, b"\0com.folkvangaudio.eraverb\0").unwrap();
+        assert!(is_ours(&clap, id));
+
+        // Empty and missing bundles are not ours.
+        let empty = tmp.path().join("Empty.vst3");
+        fs::create_dir_all(&empty).unwrap();
+        assert!(!is_ours(&empty, id));
+        assert!(!is_ours(&tmp.path().join("missing.vst3"), id));
+    }
+
+    #[test]
+    fn keep_ours_drops_lookalikes_but_trusts_recorded_installs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dirs = dirs(tmp.path());
+        let suite = suite();
+        let plugin = &suite.plugins[0];
+        let id = plugin.plugin_id(&suite.name);
+        let ours = dirs
+            .vst3
+            .join("Moved")
+            .join(format!("{}.clap", plugin.name));
+        let lookalike = dirs
+            .clap
+            .join("Other Vendor")
+            .join(format!("{}.clap", plugin.name));
+        let recorded = dirs
+            .clap
+            .join(&suite.name)
+            .join(format!("{}.clap", plugin.name));
+        for path in [&ours, &lookalike, &recorded] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+        }
+        fs::write(&ours, format!("\0{id}`")).unwrap();
+        fs::write(&lookalike, b"\0com.othervendor.lookalike\0").unwrap();
+        fs::write(&recorded, b"not read: recorded installs are trusted").unwrap();
+
+        let mut state = InstalledState::default();
+        state.suites.insert(
+            suite.id.clone(),
+            crate::state::InstalledSuite {
+                version: "0.3.0".into(),
+                installed_at: 0,
+                paths: vec![recorded.clone()],
+                dirs: Some(dirs.clone()),
+            },
+        );
+        let found = scan_ours(
+            std::slice::from_ref(&suite),
+            Platform::current(),
+            std::slice::from_ref(&dirs),
+            &state,
+        );
+        let paths: Vec<_> = found.for_suite(&suite.id).iter().map(|f| &f.path).collect();
+        assert_eq!(paths.len(), 2, "{paths:#?}");
+        assert!(paths.contains(&&ours) && paths.contains(&&recorded));
+
+        // With nothing ours left, the suite drops out of the result entirely.
+        fs::remove_file(&ours).unwrap();
+        fs::remove_file(&recorded).unwrap();
+        let found = scan_ours(
+            std::slice::from_ref(&suite),
+            Platform::current(),
+            std::slice::from_ref(&dirs),
+            &InstalledState::default(),
+        );
+        assert!(found.is_empty(), "{found:#?}");
     }
 
     #[test]

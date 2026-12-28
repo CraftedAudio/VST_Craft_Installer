@@ -266,12 +266,19 @@ impl InstallerApp {
             return;
         };
         let search = self.search_dirs();
+        let installed = self.installed.clone();
         self.scan_generation = self.scan_generation.wrapping_add(1);
         let generation = self.scan_generation;
         self.scanning = true;
         let (tx, ctx) = (self.tx.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let result = scan::scan(&catalog.manifest.suites, Platform::current(), &search);
+            // Only our builds count: a same-named plug-in from another vendor is ignored.
+            let result = scan::scan_ours(
+                &catalog.manifest.suites,
+                Platform::current(),
+                &search,
+                &installed,
+            );
             let _ = tx.send(Msg::Scan { generation, result });
             ctx.request_repaint();
         });

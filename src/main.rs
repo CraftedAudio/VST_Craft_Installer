@@ -127,7 +127,12 @@ fn list() -> anyhow::Result<()> {
         Settings::load_for_user(&preferences, Some(&state_dir))?.install_dirs(&standard);
     let state = InstalledState::load_from(&state_dir)?;
     let search = scan::search_dirs(&standard, &configured, &state);
-    let found = scan::scan(&catalog.manifest.suites, Platform::current(), &search);
+    let found = scan::scan_ours(
+        &catalog.manifest.suites,
+        Platform::current(),
+        &search,
+        &state,
+    );
     println!(
         "Latest release: {} ({})",
         catalog.manifest.tag, catalog.manifest.date

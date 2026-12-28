@@ -55,6 +55,39 @@ pub struct Plugin {
     /// `windows`, `macos`
     #[serde(default)]
     pub platforms: Vec<String>,
+    /// The plug-in's CLAP ID, e.g. `com.breakersaudio.c-fet-76`, compiled into both its VST3 and
+    /// CLAP binaries. Not in schema 1 manifests yet: [`Plugin::plugin_id`] derives it from the
+    /// suite and plug-in names when it's missing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+
+impl Plugin {
+    /// The ID compiled into this plug-in's binaries: the manifest's `id`, or
+    /// `com.<suite name>.<plug-in name>` with the suite name lowercased and stripped to letters
+    /// and digits, and the plug-in name lowercased with spaces as hyphens. That rule matches
+    /// every plug-in in the v0.3.0 release (`Breakers Audio` + `C-FET 76` gives
+    /// `com.breakersaudio.c-fet-76`).
+    pub fn plugin_id(&self, suite_name: &str) -> String {
+        if let Some(id) = &self.id {
+            return id.clone();
+        }
+        let vendor: String = suite_name
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
+        let plugin: String = self
+            .name
+            .chars()
+            .filter_map(|c| match c {
+                ' ' => Some('-'),
+                c if c.is_ascii_alphanumeric() || c == '-' => Some(c.to_ascii_lowercase()),
+                _ => None,
+            })
+            .collect();
+        format!("com.{vendor}.{plugin}")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
