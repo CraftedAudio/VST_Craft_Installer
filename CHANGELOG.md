@@ -3,7 +3,7 @@
 Notable changes to **VST_Craft Installer**. Dates are release dates; entries under **Unreleased**
 are on the review branch and have not yet been published as an installer release.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-27
 
 ### Added
 
@@ -60,6 +60,9 @@ are on the review branch and have not yet been published as an installer release
 - Per-user settings (theme and new-install folders) moved from the machine-wide state folder to
   the user's config folder. Existing machine-wide settings are imported on first launch, so
   changing the theme no longer requires administrator access.
+- Uninstall and installed-copy detection only count plug-ins whose binary contains our plug-in
+  ID (for example `com.breakersaudio.c-fet-76`), so another vendor's plug-in with the same name
+  is never removed and no longer makes a suite show as installed.
 
 ## [0.2.0] - 2026-12-18
 
